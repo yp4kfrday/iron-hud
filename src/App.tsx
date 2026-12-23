@@ -367,6 +367,16 @@ export function App() {
 		setTemplateModal(null);
 	};
 
+	const handleImportTemplates = (imported: CustomWorkoutTemplate[]) => {
+		setCustomTemplates((prev) => {
+			const existingIds = new Set(prev.map((item) => item.id));
+			const merged = imported.map((tpl) =>
+				existingIds.has(tpl.id) ? { ...tpl, id: crypto.randomUUID() } : tpl,
+			);
+			return [...merged, ...prev].slice(0, 50);
+		});
+	};
+
 	const handleSaveSessionAsTemplate = (session: WorkoutSession) => {
 		const now = new Date().toISOString();
 		const draft: CustomWorkoutTemplate = {
@@ -542,6 +552,7 @@ export function App() {
 							onEditTemplate={(tpl) =>
 								setTemplateModal({ initial: tpl, isEditingExisting: true })
 							}
+							onImportTemplates={handleImportTemplates}
 							onStartCustom={handleStartCustom}
 							onLoadDemoHistory={() => setHistory(buildDemoHistory())}
 						/>

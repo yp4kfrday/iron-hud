@@ -1,7 +1,9 @@
 import {
   AppSettings,
+  CustomTemplateExercise,
   CustomWorkoutTemplate,
   ExerciseLog,
+  MuscleGroup,
   PreviousExerciseRef,
   UserMemoryItem,
   WorkoutSession,
@@ -122,6 +124,162 @@ export function saveCustomTemplates(templates: CustomWorkoutTemplate[]): void {
   } catch {
     // ignore storage errors
   }
+}
+
+const VALID_MUSCLE_GROUPS = new Set<MuscleGroup>([
+  'грудь',
+  'спина',
+  'ноги',
+  'плечи',
+  'руки',
+  'кор',
+  'всё тело',
+]);
+
+export const SAMPLE_TEMPLATES_JSON = JSON.stringify(
+  {
+    templates: [
+      {
+        name: 'Верх А',
+        exercises: [
+          { name: 'Жим штанги лёжа', sets: 4, reps: 8, weight: 60 },
+          { name: 'Подтягивания', sets: 3, reps: 10, weight: 0, note: 'Без раскачки' },
+        ],
+      },
+    ],
+  },
+  null,
+  2
+);
+
+export function exportTemplatesJson(templates: CustomWorkoutTemplate[]): string {
+  return JSON.stringify(
+    {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      templates,
+    },
+    null,
+    2
+  );
+}
+
+export function parseTemplatesJson(raw: string): CustomWorkoutTemplate[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Ошибка синтаксиса JSON: проверьте кавычки и запятые.');
+  }
+
+  let list: unknown[] | null = null;
+  if (Array.isArray(parsed)) {
+    list = parsed;
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.templates)) {
+      list = obj.templates;
+    } else if (typeof obj.name === 'string' && Array.isArray(obj.exercises)) {
+      list = [obj];
+    }
+  }
+
+  if (!list) {
+    throw new Error('Неверная структура: нужен объект с полем "templates" или массив шаблонов.');
+  }
+
+  const now = new Date().toISOString();
+  const valid: CustomWorkoutTemplate[] = [];
+
+  for (const item of list.slice(0, 50)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 60) : '';
+    if (!name || !Array.isArray(obj.exercises)) continue;
+
+    const exercises: CustomTemplateExercise[] = [];
+    for (const exRaw of obj.exercises.slice(0, 30)) {
+      if (!exRaw || typeof exRaw !== 'object') continue;
+      const ex = exRaw as Record<string, unknown>;
+      const exName = typeof ex.name === 'string' ? ex.name.trim().slice(0, 80) : '';
+      if (!exName) continue;
+      const group = VALID_MUSCLE_GROUPS.has(ex.muscleGroup as MuscleGroup)
+        ? (ex.muscleGroup as MuscleGroup)
+        : 'всё тело';
+      const rawSets = ex.defaultSets ?? ex.sets;
+      const rawWeight = ex.defaultWeight ?? ex.weight;
+      const rawReps = ex.defaultReps ?? ex.reps;
+      exercises.push({
+        id: typeof ex.id === 'string' && ex.id.trim() ? ex.id.trim() : crypto.randomUUID(),
+        name: exName,
+        muscleGroup: group,
+        defaultSets: Math.max(1, Math.min(20, Math.round(Number(rawSets) || 3))),
+        defaultWeight: Math.max(0, Number(rawWeight) || 0),
+        defaultReps: Math.max(1, Math.min(200, Math.round(Number(rawReps) || 10))),
+      });
+    }
+
+    if (exercises.length === 0) continue;
+    valid.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : crypto.randomUUID(),
+      name,
+      exercises,
+      createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : now,
+      updatedAt: now,
+    });
+  }
+
+  if (valid.length === 0) {
+    throw new Error(
+      'Не найдено валидных шаблонов: у каждого нужны "name" и непустой массив "exercises" с полем "name".'
+    );
+  }
+
+  return valid;
+}
+
+export function parseTemplateExercisesFromText(rawText: string): CustomTemplateExercise[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
+    .filter(Boolean);
+
+  const out: CustomTemplateExercise[] = [];
+
+  for (const line of lines.slice(0, 30)) {
+    // Extract optional weight like "60кг", "60 kg", "@ 60"
+    let defaultWeight = 0;
+    let working = line;
+    const weightMatch = working.match(/(?:@\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:кг|kg))\b/i);
+    if (weightMatch) {
+      defaultWeight = Math.max(0, Number((weightMatch[1] || weightMatch[2]).replace(',', '.')) || 0);
+      working = working.replace(weightMatch[0], ' ').trim();
+    }
+
+    // Extract sets x reps like "4x8", "4 х 10", "3×12"
+    let defaultSets = 3;
+    let defaultReps = 10;
+    const srMatch = working.match(/(\d{1,2})\s*[xх×*]\s*(\d{1,3})/i);
+    if (srMatch) {
+      defaultSets = Math.max(1, Math.min(20, Number(srMatch[1]) || 3));
+      defaultReps = Math.max(1, Math.min(200, Number(srMatch[2]) || 10));
+      working = working.replace(srMatch[0], ' ').trim();
+    }
+
+    const name = working.replace(/[-–—:,;\s]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!name) continue;
+
+    out.push({
+      id: crypto.randomUUID(),
+      name,
+      muscleGroup: 'всё тело',
+      defaultSets,
+      defaultWeight,
+      defaultReps,
+    });
+  }
+
+  return out;
 }
 
 export function findPreviousExercise(

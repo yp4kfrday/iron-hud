@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { ClipboardPaste, Plus, Trash2, X } from 'lucide-react';
 import { MUSCLE_GROUPS, QUICK_EXERCISES } from '../data/presets';
 import {
   CustomTemplateExercise,
@@ -8,6 +8,7 @@ import {
   MuscleGroup,
 } from '../types/workout';
 import { getMuscleGroupLabel } from '../utils/i18n';
+import { parseTemplateExercisesFromText } from '../utils/storage';
 
 interface TemplateEditorModalProps {
   lang: Language;
@@ -32,6 +33,16 @@ export function TemplateEditorModal({
   );
   const [newExName, setNewExName] = useState('');
   const [newExGroup, setNewExGroup] = useState<MuscleGroup>('грудь');
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+
+  const handleParsePaste = () => {
+    const parsed = parseTemplateExercisesFromText(pasteText);
+    if (parsed.length === 0) return;
+    setExercises((prev) => [...prev, ...parsed]);
+    setPasteText('');
+    setShowPasteBox(false);
+  };
 
   const addExercise = (exName: string, muscleGroup: MuscleGroup) => {
     const trimmed = exName.trim();
@@ -130,11 +141,52 @@ export function TemplateEditorModal({
 
         {/* Exercise List */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[10px] uppercase hud-text-muted">
               {lang === 'en' ? 'Exercises' : 'Упражнения'} ({exercises.length})
             </span>
+            <button
+              type="button"
+              onClick={() => setShowPasteBox((v) => !v)}
+              className="font-mono text-[10px] font-bold uppercase hud-text-secondary hover:hud-text flex items-center gap-1"
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              {lang === 'en' ? 'Paste text' : 'Из текста'}
+            </button>
           </div>
+
+          {showPasteBox && (
+            <div className="rounded-xl hud-surface p-2.5 space-y-2">
+              <textarea
+                rows={4}
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder={
+                  lang === 'en'
+                    ? 'Bench press — 4x8 60kg\nPull-ups — 3x10\nSquats — 4x6 @ 80'
+                    : 'Жим лёжа — 4x8 60кг\nПодтягивания — 3x10\nПриседания — 4x6 @ 80'
+                }
+                className="hud-input w-full rounded-lg p-2.5 text-xs font-mono leading-relaxed"
+              />
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPasteBox(false)}
+                  className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase"
+                >
+                  {lang === 'en' ? 'Cancel' : 'Отмена'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!pasteText.trim()}
+                  onClick={handleParsePaste}
+                  className="btn-primary h-8 px-3 rounded-lg font-mono text-[10px] font-bold uppercase"
+                >
+                  {lang === 'en' ? 'Parse lines' : 'Разобрать'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {exercises.length > 0 && (
             <div className="space-y-1.5">

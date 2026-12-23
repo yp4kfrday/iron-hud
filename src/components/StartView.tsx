@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Database, LayoutGrid, Pencil, Plus } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Database,
+  Download,
+  LayoutGrid,
+  Pencil,
+  Plus,
+  Upload,
+} from 'lucide-react';
 import { WORKOUT_PRESETS } from '../data/presets';
 import {
   CustomWorkoutTemplate,
@@ -8,6 +17,7 @@ import {
   WorkoutSession,
 } from '../types/workout';
 import { runLocalAnalysis } from '../utils/analyzer';
+import { downloadTextFile } from '../utils/export';
 import {
   formatRelativeDays,
   getDayLabels,
@@ -15,8 +25,10 @@ import {
   getRankLabel,
   t,
 } from '../utils/i18n';
+import { exportTemplatesJson } from '../utils/storage';
 import { calcPlayerProfile } from '../utils/xp';
 import { SegmentedBar } from './SegmentedBar';
+import { TemplateImportModal } from './TemplateImportModal';
 
 interface StartViewProps {
   history: WorkoutSession[];
@@ -26,6 +38,7 @@ interface StartViewProps {
   onStartCustomTemplate: (template: CustomWorkoutTemplate) => void;
   onCreateTemplate: () => void;
   onEditTemplate: (template: CustomWorkoutTemplate) => void;
+  onImportTemplates: (templates: CustomWorkoutTemplate[]) => void;
   onStartCustom: () => void;
   onLoadDemoHistory: () => void;
 }
@@ -52,10 +65,28 @@ export function StartView({
   onStartCustomTemplate,
   onCreateTemplate,
   onEditTemplate,
+  onImportTemplates,
   onStartCustom,
   onLoadDemoHistory,
 }: StartViewProps) {
   const [showStarterPresets, setShowStarterPresets] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
+
+  const handleExportTemplates = () => {
+    const json = exportTemplatesJson(customTemplates);
+    const date = new Date().toISOString().slice(0, 10);
+    downloadTextFile(json, `iron-hud-templates-${date}.json`, 'application/json;charset=utf-8');
+  };
+
+  const handleImported = (parsed: CustomWorkoutTemplate[]) => {
+    onImportTemplates(parsed);
+    setImportFeedback(
+      lang === 'en'
+        ? `Imported templates: ${parsed.length}.`
+        : `Импортировано шаблонов: ${parsed.length}.`
+    );
+  };
   const profile = calcPlayerProfile(history);
   const totalTonnage = history.reduce((sum, s) => sum + s.totalTonnage, 0);
   const locale = lang === 'en' ? 'en-US' : 'ru-RU';
@@ -186,18 +217,38 @@ export function StartView({
       {/* User's Saved Templates (shown only when non-empty) */}
       {customTemplates.length > 0 && (
         <section className="space-y-2">
-          <div className="flex items-center justify-between px-0.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
             <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
               {lang === 'en' ? 'MY TEMPLATES' : 'МОИ ШАБЛОНЫ'}
             </h2>
-            <button
-              type="button"
-              onClick={onCreateTemplate}
-              className="font-mono text-[10px] font-bold uppercase hud-text-secondary hover:hud-text flex items-center gap-1"
-            >
-              <Plus className="w-3 h-3" />
-              {lang === 'en' ? 'Template' : 'Шаблон'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="font-mono text-[10px] font-bold uppercase hud-text-muted hover:hud-text flex items-center gap-1"
+                title={lang === 'en' ? 'Import templates JSON' : 'Импорт шаблонов JSON'}
+              >
+                <Upload className="w-3 h-3" />
+                {lang === 'en' ? 'Import' : 'Импорт'}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportTemplates}
+                className="font-mono text-[10px] font-bold uppercase hud-text-muted hover:hud-text flex items-center gap-1"
+                title={lang === 'en' ? 'Export templates JSON' : 'Экспорт шаблонов JSON'}
+              >
+                <Download className="w-3 h-3" />
+                {lang === 'en' ? 'Export' : 'Экспорт'}
+              </button>
+              <button
+                type="button"
+                onClick={onCreateTemplate}
+                className="font-mono text-[10px] font-bold uppercase hud-text-secondary hover:hud-text flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                {lang === 'en' ? 'Template' : 'Шаблон'}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -266,6 +317,12 @@ export function StartView({
         </section>
       )}
 
+      {importFeedback && (
+        <div className="hud-surface-elevated rounded-xl px-3 py-2 font-mono text-[11px] hud-text-secondary">
+          {importFeedback}
+        </div>
+      )}
+
       {/* Optional Starter Templates & Demo Prompt */}
       <div className="hud-surface rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap">
         <span className="font-mono text-[10px] hud-text-muted">
@@ -277,14 +334,24 @@ export function StartView({
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
           {customTemplates.length === 0 && (
-            <button
-              type="button"
-              onClick={onCreateTemplate}
-              className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
-            >
-              <Plus className="w-3 h-3" />
-              {lang === 'en' ? 'TEMPLATE' : 'ШАБЛОН'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onCreateTemplate}
+                className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                {lang === 'en' ? 'TEMPLATE' : 'ШАБЛОН'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
+              >
+                <Upload className="w-3 h-3" />
+                {lang === 'en' ? 'IMPORT' : 'ИМПОРТ'}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -375,6 +442,14 @@ export function StartView({
             })}
           </div>
         </section>
+      )}
+
+      {showImportModal && (
+        <TemplateImportModal
+          lang={lang}
+          onImport={handleImported}
+          onClose={() => setShowImportModal(false)}
+        />
       )}
     </div>
   );
