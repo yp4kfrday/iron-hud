@@ -67,6 +67,23 @@ export interface WorkoutPreset {
   exercises: WorkoutPresetExercise[];
 }
 
+export interface CustomTemplateExercise {
+  id: string;
+  name: string;
+  muscleGroup: MuscleGroup;
+  defaultSets: number;
+  defaultWeight: number;
+  defaultReps: number;
+}
+
+export interface CustomWorkoutTemplate {
+  id: string;
+  name: string;
+  exercises: CustomTemplateExercise[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type AIProviderPreset = 'ollama' | 'lmstudio' | 'cloud';
 export type ThemeMode = 'dark' | 'light';
 export type Language = 'ru' | 'en';

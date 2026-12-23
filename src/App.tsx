@@ -5,10 +5,12 @@ import { HistoryView } from "./components/HistoryView";
 import { SettingsView } from "./components/SettingsView";
 import { StartView } from "./components/StartView";
 import { SummaryModal } from "./components/SummaryModal";
+import { TemplateEditorModal } from "./components/TemplateEditorModal";
 import { buildDemoHistory } from "./data/demoHistory";
 import {
 	AppSettings,
 	AuthUser,
+	CustomWorkoutTemplate,
 	MemoryCategory,
 	UserMemoryItem,
 	WorkoutAnalysis,
@@ -39,10 +41,12 @@ import { sanitizeDisplayText } from "./utils/sanitize";
 import {
 	findPreviousExercise,
 	loadActiveWorkout,
+	loadCustomTemplates,
 	loadGuestMemory,
 	loadHistory,
 	loadSettings,
 	saveActiveWorkout,
+	saveCustomTemplates,
 	saveGuestMemory,
 	saveHistory,
 	saveSettings,
@@ -70,6 +74,13 @@ export function App() {
 	const [memoryItems, setMemoryItems] = useState<UserMemoryItem[]>(() =>
 		loadGuestMemory(),
 	);
+	const [customTemplates, setCustomTemplates] = useState<
+		CustomWorkoutTemplate[]
+	>(() => loadCustomTemplates());
+	const [templateModal, setTemplateModal] = useState<{
+		initial: CustomWorkoutTemplate | null;
+		isEditingExisting: boolean;
+	} | null>(null);
 
 	// Check optional backend health & existing HttpOnly session on mount (falls back to guest mode seamlessly)
 	useEffect(() => {
@@ -89,6 +100,9 @@ export function App() {
 				]);
 				if (cancelled) return;
 				if (state.workouts.length > 0) setHistory(state.workouts);
+				if (state.customTemplates.length > 0) {
+					setCustomTemplates(state.customTemplates);
+				}
 				if (state.settings && Object.keys(state.settings).length > 0) {
 					setSettings((prev) => ({ ...prev, ...state.settings }));
 				}
@@ -102,14 +116,19 @@ export function App() {
 		};
 	}, []);
 
-	// Sync structured user state (settings + workouts) when authenticated
+	// Persist custom templates locally
+	useEffect(() => {
+		saveCustomTemplates(customTemplates);
+	}, [customTemplates]);
+
+	// Sync structured user state (settings + workouts + customTemplates) when authenticated
 	useEffect(() => {
 		if (!authUser || !backendAvailable) return;
 		const id = window.setTimeout(() => {
-			void syncUserState(settings, history).catch(() => {});
+			void syncUserState(settings, history, customTemplates).catch(() => {});
 		}, 600);
 		return () => window.clearTimeout(id);
-	}, [authUser, backendAvailable, settings, history]);
+	}, [authUser, backendAvailable, settings, history, customTemplates]);
 
 	// Persist guest memory locally when not signed in
 	useEffect(() => {
@@ -126,7 +145,11 @@ export function App() {
 				fetchUserMemory(),
 			]);
 			if (state.workouts.length > 0) setHistory(state.workouts);
-			else if (history.length > 0) await syncUserState(settings, history);
+			else if (history.length > 0)
+				await syncUserState(settings, history, customTemplates);
+			if (state.customTemplates.length > 0) {
+				setCustomTemplates(state.customTemplates);
+			}
 			if (state.settings && Object.keys(state.settings).length > 0) {
 				setSettings((prev) => ({ ...prev, ...state.settings }));
 			}
@@ -298,6 +321,76 @@ export function App() {
 		setTab("workout");
 	};
 
+	const handleStartCustomTemplate = (template: CustomWorkoutTemplate) => {
+		const newSession: WorkoutSession = {
+			id: crypto.randomUUID(),
+			title: template.name,
+			presetId: `custom:${template.id}`,
+			startedAt: new Date().toISOString(),
+			durationSec: 0,
+			totalTonnage: 0,
+			totalSets: 0,
+			xpEarned: 0,
+			exercises: template.exercises.map((ex) => {
+				const prev = findPreviousExercise(ex.name, history);
+				const w = prev ? prev.bestWeight : ex.defaultWeight;
+				const r = prev ? prev.bestRepsAtMax : ex.defaultReps;
+				return {
+					id: crypto.randomUUID(),
+					name: ex.name,
+					muscleGroup: ex.muscleGroup,
+					sets: Array.from({ length: Math.max(1, ex.defaultSets) }, () => ({
+						id: crypto.randomUUID(),
+						weight: w,
+						reps: r,
+						completed: false,
+					})),
+				};
+			}),
+		};
+		setActiveWorkout(newSession);
+		setTab("workout");
+	};
+
+	const handleSaveTemplate = (tpl: CustomWorkoutTemplate) => {
+		setCustomTemplates((prev) => {
+			const exists = prev.some((item) => item.id === tpl.id);
+			return exists
+				? prev.map((item) => (item.id === tpl.id ? tpl : item))
+				: [tpl, ...prev];
+		});
+		setTemplateModal(null);
+	};
+
+	const handleDeleteTemplate = (templateId: string) => {
+		setCustomTemplates((prev) => prev.filter((item) => item.id !== templateId));
+		setTemplateModal(null);
+	};
+
+	const handleSaveSessionAsTemplate = (session: WorkoutSession) => {
+		const now = new Date().toISOString();
+		const draft: CustomWorkoutTemplate = {
+			id: crypto.randomUUID(),
+			name: session.title,
+			createdAt: now,
+			updatedAt: now,
+			exercises: session.exercises.map((ex) => {
+				const done = ex.sets.filter((s) => s.completed);
+				const source = done.length > 0 ? done : ex.sets;
+				const first = source[0];
+				return {
+					id: crypto.randomUUID(),
+					name: ex.name,
+					muscleGroup: ex.muscleGroup,
+					defaultSets: Math.max(1, source.length),
+					defaultWeight: first ? first.weight : 0,
+					defaultReps: first ? first.reps : 10,
+				};
+			}),
+		};
+		setTemplateModal({ initial: draft, isEditingExisting: false });
+	};
+
 	const handleStartCustom = () => {
 		setActiveWorkout({
 			id: crypto.randomUUID(),
@@ -434,12 +527,21 @@ export function App() {
 							onSkipRest={skipRestTimer}
 							onFinish={handleFinishWorkout}
 							onCancel={handleCancelWorkout}
+							onSaveAsTemplate={handleSaveSessionAsTemplate}
 						/>
 					) : (
 						<StartView
 							history={history}
+							customTemplates={customTemplates}
 							lang={settings.language}
 							onStartPreset={handleStartPreset}
+							onStartCustomTemplate={handleStartCustomTemplate}
+							onCreateTemplate={() =>
+								setTemplateModal({ initial: null, isEditingExisting: false })
+							}
+							onEditTemplate={(tpl) =>
+								setTemplateModal({ initial: tpl, isEditingExisting: true })
+							}
 							onStartCustom={handleStartCustom}
 							onLoadDemoHistory={() => setHistory(buildDemoHistory())}
 						/>
@@ -498,7 +600,19 @@ export function App() {
 					memoryItems={memoryItems}
 					useServerProxy={Boolean(authUser && backendAvailable && serverCloudAiConfigured)}
 					onUpdateAnalysis={handleUpdateAnalysis}
+					onSaveAsTemplate={handleSaveSessionAsTemplate}
 					onClose={() => setSelectedSessionId(null)}
+				/>
+			)}
+
+			{templateModal && (
+				<TemplateEditorModal
+					lang={settings.language}
+					initial={templateModal.initial}
+					isEditingExisting={templateModal.isEditingExisting}
+					onSave={handleSaveTemplate}
+					onDelete={handleDeleteTemplate}
+					onClose={() => setTemplateModal(null)}
 				/>
 			)}
 		</div>

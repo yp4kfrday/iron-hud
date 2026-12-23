@@ -1,7 +1,12 @@
-import { useMemo } from 'react';
-import { Database, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Database, LayoutGrid, Pencil, Plus } from 'lucide-react';
 import { WORKOUT_PRESETS } from '../data/presets';
-import { Language, WorkoutPreset, WorkoutSession } from '../types/workout';
+import {
+  CustomWorkoutTemplate,
+  Language,
+  WorkoutPreset,
+  WorkoutSession,
+} from '../types/workout';
 import { runLocalAnalysis } from '../utils/analyzer';
 import {
   formatRelativeDays,
@@ -15,8 +20,12 @@ import { SegmentedBar } from './SegmentedBar';
 
 interface StartViewProps {
   history: WorkoutSession[];
+  customTemplates: CustomWorkoutTemplate[];
   lang: Language;
   onStartPreset: (preset: WorkoutPreset) => void;
+  onStartCustomTemplate: (template: CustomWorkoutTemplate) => void;
+  onCreateTemplate: () => void;
+  onEditTemplate: (template: CustomWorkoutTemplate) => void;
   onStartCustom: () => void;
   onLoadDemoHistory: () => void;
 }
@@ -37,11 +46,16 @@ function toLocalDayKey(date: Date): string {
 
 export function StartView({
   history,
+  customTemplates,
   lang,
   onStartPreset,
+  onStartCustomTemplate,
+  onCreateTemplate,
+  onEditTemplate,
   onStartCustom,
   onLoadDemoHistory,
 }: StartViewProps) {
+  const [showStarterPresets, setShowStarterPresets] = useState(false);
   const profile = calcPlayerProfile(history);
   const totalTonnage = history.reduce((sum, s) => sum + s.totalTonnage, 0);
   const locale = lang === 'en' ? 'en-US' : 'ru-RU';
@@ -80,7 +94,7 @@ export function StartView({
   };
 
   return (
-    <div className="space-y-3 pb-20">
+    <div className="space-y-3 md:space-y-4 pb-20 md:pb-28">
       {/* Top Character HUD */}
       <section className="hud-surface rounded-2xl p-3.5 space-y-3">
         <div className="flex items-start justify-between gap-2">
@@ -159,94 +173,208 @@ export function StartView({
         </div>
       )}
 
-      {/* 2x2 Template Grid */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between px-0.5">
-          <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
-            {t(lang, 'protocolsTitle')}
-          </h2>
-          <span className="font-mono text-[10px] hud-text-muted tabular-nums">01—04</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          {WORKOUT_PRESETS.map((preset) => {
-            const code = PRESET_CODES[preset.id] || preset.id.toUpperCase();
-            const shortTitle = getPresetShortTitle(preset.id, preset.name, lang);
-            const lastSession = getLastPresetSession(preset.id);
-            const lastDate = formatRelativeDays(
-              lastSession ? lastSession.finishedAt || lastSession.startedAt : null,
-              lang
-            );
-            const telemetry = lastSession
-              ? lastSession.totalTonnage > 0
-                ? `${lastSession.totalTonnage.toLocaleString(locale)} ${t(lang, 'kgLower')} · ${lastSession.totalSets} ${t(lang, 'setsShort')}`
-                : `${lastSession.totalSets} ${t(lang, 'setsShort')}`
-              : t(lang, 'readyToStart');
-
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onStartPreset(preset)}
-                className="hud-surface rounded-xl hover:border-[var(--border-hover)] active:scale-[0.98] group p-3 text-left flex flex-col justify-between min-h-[112px] transition-transform duration-120"
-              >
-                <div className="flex items-center justify-between gap-1 font-mono text-[10px] tracking-wider hud-text-muted tabular-nums">
-                  <span>{code}</span>
-                  <span>
-                    {preset.exercises.length} {t(lang, 'exShort')}
-                  </span>
-                </div>
-
-                <div className="my-1.5">
-                  <div className="text-base font-bold tracking-tight hud-text">{shortTitle}</div>
-                  <div className="font-mono text-[10px] hud-text-muted tabular-nums truncate mt-0.5">
-                    {telemetry}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-1 border-t hud-border">
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      lastSession ? 'hud-text-muted' : 'hud-emerald'
-                    }`}
-                  >
-                    {lastDate}
-                  </span>
-                  <span className="font-mono text-xs hud-text-muted group-hover:translate-x-0.5 transition-transform duration-150">
-                    →
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Slim Full-Width Dashed Custom Workout Button */}
+      {/* Primary Custom Workout Start Action */}
       <button
         type="button"
         onClick={onStartCustom}
-        className="btn-dashed w-full h-11 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+        className="btn-primary w-full h-12 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
       >
-        <Plus className="w-3.5 h-3.5" />
+        <Plus className="w-4 h-4" />
         {t(lang, 'emptyWorkout')}
       </button>
 
-      {/* Compact Demo Seed (only when history is empty) */}
-      {history.length === 0 && (
-        <div className="hud-surface rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
-          <span className="font-mono text-[10px] hud-text-muted">
-            {t(lang, 'emptyHistoryHint')}
-          </span>
+      {/* User's Saved Templates (shown only when non-empty) */}
+      {customTemplates.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+              {lang === 'en' ? 'MY TEMPLATES' : 'МОИ ШАБЛОНЫ'}
+            </h2>
+            <button
+              type="button"
+              onClick={onCreateTemplate}
+              className="font-mono text-[10px] font-bold uppercase hud-text-secondary hover:hud-text flex items-center gap-1"
+            >
+              <Plus className="w-3 h-3" />
+              {lang === 'en' ? 'Template' : 'Шаблон'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {customTemplates.map((tpl) => {
+              const lastSession = getLastPresetSession(`custom:${tpl.id}`);
+              const lastDate = formatRelativeDays(
+                lastSession ? lastSession.finishedAt || lastSession.startedAt : null,
+                lang
+              );
+              const telemetry = lastSession
+                ? lastSession.totalTonnage > 0
+                  ? `${lastSession.totalTonnage.toLocaleString(locale)} ${t(lang, 'kgLower')} · ${lastSession.totalSets} ${t(lang, 'setsShort')}`
+                  : `${lastSession.totalSets} ${t(lang, 'setsShort')}`
+                : t(lang, 'readyToStart');
+
+              return (
+                <div
+                  key={tpl.id}
+                  className="hud-surface rounded-xl hover:border-[var(--border-hover)] p-3 flex flex-col justify-between min-h-[108px] relative"
+                >
+                  <div className="flex items-center justify-between gap-1 font-mono text-[10px] hud-text-muted tabular-nums">
+                    <span>
+                      {tpl.exercises.length} {t(lang, 'exShort')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onEditTemplate(tpl)}
+                      className="p-1 -m-1 hud-text-muted hover:hud-text"
+                      aria-label={lang === 'en' ? 'Edit template' : 'Редактировать шаблон'}
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onStartCustomTemplate(tpl)}
+                    className="text-left group my-1.5 flex-1 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="text-sm font-bold tracking-tight hud-text truncate">
+                        {tpl.name}
+                      </div>
+                      <div className="font-mono text-[10px] hud-text-muted tabular-nums truncate mt-0.5">
+                        {telemetry}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 mt-1.5 border-t hud-border">
+                      <span
+                        className={`font-mono text-[10px] tabular-nums ${
+                          lastSession ? 'hud-text-muted' : 'hud-emerald'
+                        }`}
+                      >
+                        {lastDate}
+                      </span>
+                      <span className="font-mono text-xs hud-text-muted group-hover:translate-x-0.5 transition-transform duration-150">
+                        →
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Optional Starter Templates & Demo Prompt */}
+      <div className="hud-surface rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+        <span className="font-mono text-[10px] hud-text-muted">
+          {history.length === 0
+            ? t(lang, 'emptyHistoryHint')
+            : lang === 'en'
+              ? 'Optional starter templates'
+              : 'Базовые шаблоны (опционально)'}
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {customTemplates.length === 0 && (
+            <button
+              type="button"
+              onClick={onCreateTemplate}
+              className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
+            >
+              <Plus className="w-3 h-3" />
+              {lang === 'en' ? 'TEMPLATE' : 'ШАБЛОН'}
+            </button>
+          )}
           <button
             type="button"
-            onClick={onLoadDemoHistory}
-            className="btn-secondary shrink-0 h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1.5"
+            onClick={() => setShowStarterPresets((v) => !v)}
+            className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
           >
-            <Database className="w-3 h-3" />
-            {t(lang, 'demoBtn')}
+            <LayoutGrid className="w-3 h-3" />
+            {lang === 'en' ? 'TEMPLATES' : 'ШАБЛОНЫ'}
+            {showStarterPresets ? (
+              <ChevronUp className="w-3 h-3" />
+            ) : (
+              <ChevronDown className="w-3 h-3" />
+            )}
           </button>
+          {history.length === 0 && (
+            <button
+              type="button"
+              onClick={onLoadDemoHistory}
+              className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1.5"
+            >
+              <Database className="w-3 h-3" />
+              {t(lang, 'demoBtn')}
+            </button>
+          )}
         </div>
+      </div>
+
+      {/* Expandable Optional Starter Protocols (hidden by default) */}
+      {showStarterPresets && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+              {t(lang, 'protocolsTitle')}
+            </h2>
+            <span className="font-mono text-[10px] hud-text-muted tabular-nums">01—04</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {WORKOUT_PRESETS.map((preset) => {
+              const code = PRESET_CODES[preset.id] || preset.id.toUpperCase();
+              const shortTitle = getPresetShortTitle(preset.id, preset.name, lang);
+              const lastSession = getLastPresetSession(preset.id);
+              const lastDate = formatRelativeDays(
+                lastSession ? lastSession.finishedAt || lastSession.startedAt : null,
+                lang
+              );
+              const telemetry = lastSession
+                ? lastSession.totalTonnage > 0
+                  ? `${lastSession.totalTonnage.toLocaleString(locale)} ${t(lang, 'kgLower')} · ${lastSession.totalSets} ${t(lang, 'setsShort')}`
+                  : `${lastSession.totalSets} ${t(lang, 'setsShort')}`
+                : t(lang, 'readyToStart');
+
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onStartPreset(preset)}
+                  className="hud-surface rounded-xl hover:border-[var(--border-hover)] active:scale-[0.98] group p-3 text-left flex flex-col justify-between min-h-[112px] transition-transform duration-120"
+                >
+                  <div className="flex items-center justify-between gap-1 font-mono text-[10px] tracking-wider hud-text-muted tabular-nums">
+                    <span>{code}</span>
+                    <span>
+                      {preset.exercises.length} {t(lang, 'exShort')}
+                    </span>
+                  </div>
+
+                  <div className="my-1.5">
+                    <div className="text-base font-bold tracking-tight hud-text">{shortTitle}</div>
+                    <div className="font-mono text-[10px] hud-text-muted tabular-nums truncate mt-0.5">
+                      {telemetry}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 border-t hud-border">
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        lastSession ? 'hud-text-muted' : 'hud-emerald'
+                      }`}
+                    >
+                      {lastDate}
+                    </span>
+                    <span className="font-mono text-xs hud-text-muted group-hover:translate-x-0.5 transition-transform duration-150">
+                      →
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );

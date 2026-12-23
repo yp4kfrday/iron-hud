@@ -208,6 +208,7 @@ const server = http.createServer(async (req, res) => {
             ? (body.settings as Record<string, unknown>)
             : undefined,
         workouts: Array.isArray(body.workouts) ? body.workouts : undefined,
+        customTemplates: Array.isArray(body.customTemplates) ? body.customTemplates : undefined,
         jobFunnel: Array.isArray(body.jobFunnel) ? (body.jobFunnel as never) : undefined,
       });
       return sendJson(res, 200, saved);

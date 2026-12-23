@@ -1,5 +1,6 @@
 import {
   AppSettings,
+  CustomWorkoutTemplate,
   ExerciseLog,
   PreviousExerciseRef,
   UserMemoryItem,
@@ -10,6 +11,7 @@ const HISTORY_KEY = 'iron_hud_history_v1';
 const ACTIVE_KEY = 'iron_hud_active_v1';
 const SETTINGS_KEY = 'iron_hud_settings_v1';
 const GUEST_MEMORY_KEY = 'iron_hud_guest_memory_v1';
+const CUSTOM_TEMPLATES_KEY = 'iron_hud_custom_templates_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
@@ -98,6 +100,25 @@ export function loadGuestMemory(): UserMemoryItem[] {
 export function saveGuestMemory(items: UserMemoryItem[]): void {
   try {
     localStorage.setItem(GUEST_MEMORY_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadCustomTemplates(): CustomWorkoutTemplate[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomTemplates(templates: CustomWorkoutTemplate[]): void {
+  try {
+    localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(templates));
   } catch {
     // ignore storage errors
   }

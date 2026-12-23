@@ -22,6 +22,7 @@ export interface UserStructuredState {
   userId: string;
   settings: Record<string, unknown>;
   workouts: unknown[];
+  customTemplates: unknown[];
   jobFunnel: JobFunnelItem[];
   updatedAt: string;
 }
@@ -161,12 +162,16 @@ export class UserStore {
   getUserState(userId: string): UserStructuredState {
     const existing = this.db.states[userId];
     if (existing && existing.userId === userId) {
-      return existing;
+      return {
+        ...existing,
+        customTemplates: Array.isArray(existing.customTemplates) ? existing.customTemplates : [],
+      };
     }
     return {
       userId,
       settings: {},
       workouts: [],
+      customTemplates: [],
       jobFunnel: [],
       updatedAt: new Date().toISOString(),
     };
@@ -177,6 +182,7 @@ export class UserStore {
     patch: {
       settings?: Record<string, unknown>;
       workouts?: unknown[];
+      customTemplates?: unknown[];
       jobFunnel?: JobFunnelItem[];
     }
   ): UserStructuredState {
@@ -191,6 +197,9 @@ export class UserStore {
       userId,
       settings: cleanSettings,
       workouts: Array.isArray(patch.workouts) ? patch.workouts.slice(0, 500) : current.workouts,
+      customTemplates: Array.isArray(patch.customTemplates)
+        ? patch.customTemplates.slice(0, 50)
+        : current.customTemplates,
       jobFunnel: Array.isArray(patch.jobFunnel) ? patch.jobFunnel.slice(0, 200) : current.jobFunnel,
       updatedAt: new Date().toISOString(),
     };

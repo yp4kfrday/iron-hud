@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Minus, Plus, RotateCcw, Timer, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, Minus, Plus, RotateCcw, Timer, Trash2, X } from 'lucide-react';
 import { MUSCLE_GROUPS, QUICK_EXERCISES } from '../data/presets';
 import { AppSettings, ExerciseLog, MuscleGroup, WorkoutSession } from '../types/workout';
 import { getMuscleGroupLabel, t } from '../utils/i18n';
@@ -22,6 +22,7 @@ interface ActiveWorkoutViewProps {
   onSkipRest: () => void;
   onFinish: () => void;
   onCancel: () => void;
+  onSaveAsTemplate: (session: WorkoutSession) => void;
 }
 
 export function ActiveWorkoutView({
@@ -38,6 +39,7 @@ export function ActiveWorkoutView({
   onSkipRest,
   onFinish,
   onCancel,
+  onSaveAsTemplate,
 }: ActiveWorkoutViewProps) {
   const lang = settings.language;
   const locale = lang === 'en' ? 'en-US' : 'ru-RU';
@@ -565,8 +567,8 @@ export function ActiveWorkoutView({
         })}
       </div>
 
-      {/* Add Exercise Control */}
-      <div className="pt-1">
+      {/* Add Exercise & Save as Template Controls */}
+      <div className="space-y-2 pt-1">
         <button
           type="button"
           onClick={() => setShowAddModal(true)}
@@ -575,6 +577,17 @@ export function ActiveWorkoutView({
           <Plus className="w-3.5 h-3.5" />
           {t(lang, 'addExerciseBtn')}
         </button>
+
+        {session.exercises.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onSaveAsTemplate(session)}
+            className="btn-secondary w-full h-10 rounded-xl font-mono text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5" />
+            {lang === 'en' ? 'SAVE AS TEMPLATE' : 'СОХРАНИТЬ КАК ШАБЛОН'}
+          </button>
+        )}
       </div>
 
       {/* Add Exercise Modal */}

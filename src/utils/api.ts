@@ -1,6 +1,7 @@
 import {
   AppSettings,
   AuthUser,
+  CustomWorkoutTemplate,
   MemoryCategory,
   UserMemoryItem,
   WorkoutSession,
@@ -70,26 +71,34 @@ export async function logoutAccount(): Promise<void> {
 export async function fetchUserState(): Promise<{
   settings: Partial<AppSettings>;
   workouts: WorkoutSession[];
+  customTemplates: CustomWorkoutTemplate[];
 }> {
   const res = await apiFetch<{
     settings?: Partial<AppSettings>;
     workouts?: WorkoutSession[];
+    customTemplates?: CustomWorkoutTemplate[];
   }>('/api/state', { method: 'GET' });
   return {
     settings: res.settings ?? {},
     workouts: Array.isArray(res.workouts) ? res.workouts : [],
+    customTemplates: Array.isArray(res.customTemplates) ? res.customTemplates : [],
   };
 }
 
 export async function syncUserState(
   settings: AppSettings,
-  workouts: WorkoutSession[]
+  workouts: WorkoutSession[],
+  customTemplates?: CustomWorkoutTemplate[]
 ): Promise<void> {
   // Never transmit client-side API keys to server state
   const { aiApiKey: _omit, ...safeSettings } = settings;
   await apiFetch('/api/state', {
     method: 'PUT',
-    body: JSON.stringify({ settings: safeSettings, workouts }),
+    body: JSON.stringify({
+      settings: safeSettings,
+      workouts,
+      ...(customTemplates !== undefined ? { customTemplates } : {}),
+    }),
   });
 }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   Check,
   Copy,
   Download,
@@ -31,6 +32,7 @@ interface SummaryModalProps {
   memoryItems: UserMemoryItem[];
   useServerProxy: boolean;
   onUpdateAnalysis: (sessionId: string, analysis: WorkoutAnalysis) => void;
+  onSaveAsTemplate: (session: WorkoutSession) => void;
   onClose: () => void;
 }
 
@@ -41,6 +43,7 @@ export function SummaryModal({
   memoryItems,
   useServerProxy,
   onUpdateAnalysis,
+  onSaveAsTemplate,
   onClose,
 }: SummaryModalProps) {
   const lang = settings.language;
@@ -374,6 +377,17 @@ export function SummaryModal({
               {t(lang, 'downloadTxt')}
             </button>
           </div>
+
+          {session.exercises.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onSaveAsTemplate(session)}
+              className="btn-secondary w-full h-10 rounded-xl font-mono text-[11px] font-bold uppercase flex items-center justify-center gap-1.5"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              {lang === 'en' ? 'SAVE AS TEMPLATE' : 'СОХРАНИТЬ КАК ШАБЛОН'}
+            </button>
+          )}
 
           {showMarkdown && (
             <pre className="rounded-xl hud-subtle p-3 text-[11px] hud-text-secondary overflow-x-auto whitespace-pre-wrap font-mono leading-relaxed">
