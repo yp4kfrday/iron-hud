@@ -1,0 +1,253 @@
+import { useMemo } from 'react';
+import { Database, Plus } from 'lucide-react';
+import { WORKOUT_PRESETS } from '../data/presets';
+import { Language, WorkoutPreset, WorkoutSession } from '../types/workout';
+import { runLocalAnalysis } from '../utils/analyzer';
+import {
+  formatRelativeDays,
+  getDayLabels,
+  getPresetShortTitle,
+  getRankLabel,
+  t,
+} from '../utils/i18n';
+import { calcPlayerProfile } from '../utils/xp';
+import { SegmentedBar } from './SegmentedBar';
+
+interface StartViewProps {
+  history: WorkoutSession[];
+  lang: Language;
+  onStartPreset: (preset: WorkoutPreset) => void;
+  onStartCustom: () => void;
+  onLoadDemoHistory: () => void;
+}
+
+const PRESET_CODES: Record<string, string> = {
+  push: '01_PUSH',
+  pull: '02_PULL',
+  legs: '03_LEGS',
+  bodyweight: '04_BODYWEIGHT',
+};
+
+function toLocalDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function StartView({
+  history,
+  lang,
+  onStartPreset,
+  onStartCustom,
+  onLoadDemoHistory,
+}: StartViewProps) {
+  const profile = calcPlayerProfile(history);
+  const totalTonnage = history.reduce((sum, s) => sum + s.totalTonnage, 0);
+  const locale = lang === 'en' ? 'en-US' : 'ru-RU';
+
+  // 7-day activity strip (oldest -> today)
+  const streakDays = useMemo(() => {
+    const workoutDayKeys = new Set(
+      history.map((s) => toLocalDayKey(new Date(s.finishedAt || s.startedAt)))
+    );
+    const today = new Date();
+    const dayLabels = getDayLabels(lang);
+    return Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (6 - idx));
+      const key = toLocalDayKey(d);
+      return {
+        key,
+        label: dayLabels[d.getDay()],
+        active: workoutDayKeys.has(key),
+      };
+    });
+  }, [history, lang]);
+
+  // Next Focus: top tip or verdict from latest analyzed session
+  const nextFocusText = useMemo(() => {
+    if (history.length === 0) return null;
+    const latestWithAnalysis = history.find((s) => s.analysis);
+    if (latestWithAnalysis?.analysis) {
+      return latestWithAnalysis.analysis.tips[0] || latestWithAnalysis.analysis.verdict;
+    }
+    const local = runLocalAnalysis(history[0], history.slice(1));
+    return local.tips[0] || local.verdict;
+  }, [history]);
+
+  const getLastPresetSession = (presetId: string): WorkoutSession | null => {
+    return history.find((s) => s.presetId === presetId) ?? null;
+  };
+
+  return (
+    <div className="space-y-3 pb-20">
+      {/* Top Character HUD */}
+      <section className="hud-surface rounded-2xl p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+              IRON HUD // {getRankLabel(profile.rank, lang)}
+            </div>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="font-mono text-2xl font-bold tracking-tight hud-text tabular-nums">
+                {t(lang, 'lvlPrefix')}
+                {String(profile.level).padStart(2, '0')}
+              </span>
+              <span className="font-mono text-xs font-semibold hud-emerald tabular-nums">
+                {profile.totalXp.toLocaleString(locale)} XP
+              </span>
+            </div>
+          </div>
+
+          <div className="text-right">
+            <div className="font-mono text-[10px] uppercase tracking-wider hud-text-muted">
+              {t(lang, 'tonnageLabel')}
+            </div>
+            <div className="font-mono text-sm font-bold hud-text tabular-nums mt-0.5">
+              {totalTonnage.toLocaleString(locale)} {t(lang, 'kgUnit')}
+            </div>
+          </div>
+        </div>
+
+        {/* Segmented XP Bar */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between font-mono text-[10px] hud-text-muted tabular-nums">
+            <span>
+              {t(lang, 'xpToLvl')}
+              {String(profile.level + 1).padStart(2, '0')}
+            </span>
+            <span className={profile.progressPct >= 90 ? 'hud-emerald font-semibold' : ''}>
+              {profile.currentLevelXp}/{profile.nextLevelXp} [{profile.progressPct}%]
+            </span>
+          </div>
+          <SegmentedBar percent={profile.progressPct} segments={24} heightClass="h-2" tone="emerald" />
+        </div>
+
+        {/* 7-Day Activity Streak Strip */}
+        <div className="flex items-center justify-between pt-2 border-t hud-border">
+          <span className="font-mono text-[10px] uppercase tracking-wider hud-text-muted">
+            {t(lang, 'thisWeek')}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {streakDays.map((day) => (
+              <div key={day.key} className="flex flex-col items-center gap-1">
+                <span
+                  style={{
+                    backgroundColor: day.active ? 'var(--accent-emerald)' : 'transparent',
+                    borderColor: day.active ? 'var(--accent-emerald)' : 'var(--border-hairline)',
+                    boxShadow: day.active ? 'var(--accent-emerald-glow)' : undefined,
+                  }}
+                  className="w-3.5 h-3.5 rounded-sm border"
+                  title={`${day.label}: ${day.active ? t(lang, 'workoutDay') : t(lang, 'restDay')}`}
+                />
+                <span className="font-mono text-[8px] uppercase hud-text-muted leading-none">
+                  {day.label}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Next Focus (Conditional) */}
+      {nextFocusText && (
+        <div className="hud-surface-elevated rounded-xl px-3 py-2 flex items-center gap-2">
+          <span className="hud-pill-active font-mono text-[10px] font-bold uppercase tracking-wider rounded-md px-1.5 py-0.5 shrink-0">
+            {t(lang, 'focusBadge')}
+          </span>
+          <p className="font-mono text-[11px] hud-text-secondary truncate">{nextFocusText}</p>
+        </div>
+      )}
+
+      {/* 2x2 Template Grid */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+            {t(lang, 'protocolsTitle')}
+          </h2>
+          <span className="font-mono text-[10px] hud-text-muted tabular-nums">01—04</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {WORKOUT_PRESETS.map((preset) => {
+            const code = PRESET_CODES[preset.id] || preset.id.toUpperCase();
+            const shortTitle = getPresetShortTitle(preset.id, preset.name, lang);
+            const lastSession = getLastPresetSession(preset.id);
+            const lastDate = formatRelativeDays(
+              lastSession ? lastSession.finishedAt || lastSession.startedAt : null,
+              lang
+            );
+            const telemetry = lastSession
+              ? lastSession.totalTonnage > 0
+                ? `${lastSession.totalTonnage.toLocaleString(locale)} ${t(lang, 'kgLower')} · ${lastSession.totalSets} ${t(lang, 'setsShort')}`
+                : `${lastSession.totalSets} ${t(lang, 'setsShort')}`
+              : t(lang, 'readyToStart');
+
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onStartPreset(preset)}
+                className="hud-surface rounded-xl hover:border-[var(--border-hover)] active:scale-[0.98] group p-3 text-left flex flex-col justify-between min-h-[112px] transition-transform duration-120"
+              >
+                <div className="flex items-center justify-between gap-1 font-mono text-[10px] tracking-wider hud-text-muted tabular-nums">
+                  <span>{code}</span>
+                  <span>
+                    {preset.exercises.length} {t(lang, 'exShort')}
+                  </span>
+                </div>
+
+                <div className="my-1.5">
+                  <div className="text-base font-bold tracking-tight hud-text">{shortTitle}</div>
+                  <div className="font-mono text-[10px] hud-text-muted tabular-nums truncate mt-0.5">
+                    {telemetry}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1 border-t hud-border">
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      lastSession ? 'hud-text-muted' : 'hud-emerald'
+                    }`}
+                  >
+                    {lastDate}
+                  </span>
+                  <span className="font-mono text-xs hud-text-muted group-hover:translate-x-0.5 transition-transform duration-150">
+                    →
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Slim Full-Width Dashed Custom Workout Button */}
+      <button
+        type="button"
+        onClick={onStartCustom}
+        className="btn-dashed w-full h-11 rounded-xl font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+      >
+        <Plus className="w-3.5 h-3.5" />
+        {t(lang, 'emptyWorkout')}
+      </button>
+
+      {/* Compact Demo Seed (only when history is empty) */}
+      {history.length === 0 && (
+        <div className="hud-surface rounded-xl px-3 py-2.5 flex items-center justify-between gap-2">
+          <span className="font-mono text-[10px] hud-text-muted">
+            {t(lang, 'emptyHistoryHint')}
+          </span>
+          <button
+            type="button"
+            onClick={onLoadDemoHistory}
+            className="btn-secondary shrink-0 h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1.5"
+          >
+            <Database className="w-3 h-3" />
+            {t(lang, 'demoBtn')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
