@@ -46,7 +46,7 @@ export function BottomNav({
   ];
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 hud-header backdrop-blur-md border-t safe-bottom">
+    <nav className="fixed bottom-0 inset-x-0 z-40 hud-header border-t safe-bottom">
       <div className="max-w-lg mx-auto grid grid-cols-3 px-2">
         {items.map((item) => {
           const Icon = item.icon;

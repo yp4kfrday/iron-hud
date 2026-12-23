@@ -121,8 +121,19 @@
 }
 
 .hud-header {
-  background-color: var(--bg-header);
+  background-color: var(--bg-canvas);
   border-color: var(--border-hairline);
+}
+
+.safe-status-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background-color: var(--bg-canvas);
+  z-index: 45;
+  pointer-events: none;
 }
 
 .hud-backdrop {
@@ -332,11 +343,15 @@
 }
 
 .safe-top {
-  padding-top: max(env(safe-area-inset-top), 0.75rem);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+}
+
+.sticky-safe-top {
+  top: env(safe-area-inset-top, 0px);
 }
 
 .safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem);
 }
 
 @keyframes xpPop {

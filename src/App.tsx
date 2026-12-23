@@ -416,7 +416,8 @@ export function App() {
 
 	return (
 		<div className="min-h-screen hud-canvas">
-			<main className="max-w-lg mx-auto px-3.5 safe-top pt-3">
+			<div aria-hidden="true" className="safe-status-bar" />
+			<main className="max-w-lg mx-auto px-3.5 safe-top">
 				{tab === "workout" &&
 					(activeWorkout ? (
 						<ActiveWorkoutView
