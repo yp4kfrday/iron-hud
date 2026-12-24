@@ -206,9 +206,9 @@ export function ActiveWorkoutView({
   };
 
   return (
-    <div className="space-y-3.5 pb-24">
+    <div className="space-y-3.5 pb-24 md:pb-10">
       {/* Sticky Tactical Header */}
-      <div className="sticky sticky-safe-top z-30 -mx-3.5 px-3.5 pt-2 pb-2.5 hud-header border-b space-y-2">
+      <div className="sticky sticky-safe-top z-30 -mx-3.5 md:-mx-6 px-3.5 md:px-6 pt-2 pb-2.5 hud-header border-b space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 font-mono">
             <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest hud-emerald shrink-0">

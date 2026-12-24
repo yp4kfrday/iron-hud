@@ -92,6 +92,97 @@ export function verifySessionJwt(token: string): AuthTokenPayload | null {
   }
 }
 
+export type OtpPurpose = 'verify_email' | 'password_reset';
+
+export function isEmailVerificationRequired(): boolean {
+  return process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
+}
+
+export function isEmailDeliveryConfigured(): boolean {
+  if (!IS_PROD) return true;
+  return Boolean(process.env.RESEND_API_KEY?.trim() && process.env.MAIL_FROM?.trim());
+}
+
+export function generateOtpCode(): string {
+  return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+export function hashOtpCode(
+  email: string,
+  code: string,
+  purpose: OtpPurpose = 'verify_email'
+): string {
+  return crypto
+    .createHmac('sha256', AUTH_SECRET)
+    .update(`otp:${purpose}:${email.trim().toLowerCase()}:${code.trim()}`)
+    .digest('hex');
+}
+
+export function verifyOtpHash(
+  email: string,
+  code: string,
+  expectedHash: string,
+  purpose: OtpPurpose = 'verify_email'
+): boolean {
+  const actualHex = hashOtpCode(email, code, purpose);
+  const a = Buffer.from(actualHex, 'hex');
+  const b = Buffer.from(expectedHash, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export async function sendVerificationEmail(
+  email: string,
+  code: string,
+  purpose: OtpPurpose = 'verify_email'
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const mailFrom = process.env.MAIL_FROM?.trim();
+
+  if (apiKey && mailFrom) {
+    const isReset = purpose === 'password_reset';
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: mailFrom,
+          to: [email],
+          subject: isReset ? 'IRON HUD — Сброс пароля' : 'IRON HUD — Код подтверждения',
+          text: isReset
+            ? `Ваш код для сброса пароля в IRON HUD: ${code}\nКод действует 10 минут. Если вы не запрашивали сброс, просто проигнорируйте это письмо.`
+            : `Ваш код подтверждения IRON HUD: ${code}\nКод действует 10 минут.`,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!res.ok) {
+        safeLog('error', 'resend_delivery_failed', { status: res.status, email, purpose });
+        return { ok: false, error: 'Failed to deliver verification email.' };
+      }
+      return { ok: true };
+    } catch {
+      safeLog('error', 'resend_network_error', { email, purpose });
+      return { ok: false, error: 'Failed to reach email delivery service.' };
+    }
+  }
+
+  if (!IS_PROD) {
+    // Dev-only stdout delivery for local testing when RESEND_API_KEY is unset
+    console.log(`[IRON_HUD_DEV_OTP] purpose=${purpose} email=${redactString(email)} code=${code}`);
+    return { ok: true };
+  }
+
+  safeLog('error', 'email_verification_unconfigured', { email, purpose });
+  return {
+    ok: false,
+    error: 'Email verification is enabled, but RESEND_API_KEY / MAIL_FROM are not configured.',
+  };
+}
+
 export function parseCookies(req: IncomingMessage): Record<string, string> {
   const header = req.headers.cookie;
   if (!header) return {};

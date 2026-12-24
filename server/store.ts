@@ -1,13 +1,31 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hashPassword, sanitizePlainText, verifyPassword } from './security.js';
+import {
+  hashOtpCode,
+  hashPassword,
+  type OtpPurpose,
+  sanitizePlainText,
+  verifyOtpHash,
+  verifyPassword,
+} from './security.js';
 
 export interface StoredUser {
   id: string;
   email: string;
   passwordHash: string;
+  emailVerified?: boolean;
   createdAt: string;
+}
+
+export interface PendingVerification {
+  email: string;
+  purpose?: OtpPurpose;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  lastSentAt: string;
+  lockedUntil?: string;
 }
 
 export interface JobFunnelItem {
@@ -43,13 +61,14 @@ interface PersistedDb {
   users: StoredUser[];
   states: Record<string, UserStructuredState>; // keyed strictly by userId
   memories: Record<string, UserMemoryItem[]>; // keyed strictly by userId
+  verifications: Record<string, PendingVerification>; // keyed by normalized email
 }
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'server', '.data'));
 const DB_FILE = path.join(DATA_DIR, 'store.json');
 
 function createEmptyDb(): PersistedDb {
-  return { version: 1, users: [], states: {}, memories: {} };
+  return { version: 1, users: [], states: {}, memories: {}, verifications: {} };
 }
 
 export class UserStore {
@@ -69,10 +88,19 @@ export class UserStore {
         users: Array.isArray(parsed.users) ? parsed.users : [],
         states: parsed.states && typeof parsed.states === 'object' ? parsed.states : {},
         memories: parsed.memories && typeof parsed.memories === 'object' ? parsed.memories : {},
+        verifications:
+          parsed.verifications && typeof parsed.verifications === 'object'
+            ? parsed.verifications
+            : {},
       };
     } catch {
       return createEmptyDb();
     }
+  }
+
+  private sleepSync(ms: number): void {
+    const sab = new SharedArrayBuffer(4);
+    Atomics.wait(new Int32Array(sab), 0, 0, ms);
   }
 
   private save(): void {
@@ -80,8 +108,8 @@ export class UserStore {
     const lockFile = `${DB_FILE}.lock`;
     let lockFd: number | null = null;
 
-    // Acquire exclusive lockfile (with stale-lock recovery > 5s)
-    for (let attempt = 0; attempt < 20; attempt++) {
+    // Acquire exclusive lockfile with short waits between retries (and stale-lock recovery > 5s)
+    for (let attempt = 0; attempt < 40; attempt++) {
       try {
         lockFd = fs.openSync(lockFile, 'wx');
         break;
@@ -90,11 +118,18 @@ export class UserStore {
           const stat = fs.statSync(lockFile);
           if (Date.now() - stat.mtimeMs > 5000) {
             fs.unlinkSync(lockFile);
+            continue;
           }
         } catch {
           // lock already released
+          continue;
         }
+        this.sleepSync(25);
       }
+    }
+
+    if (lockFd === null) {
+      throw new Error('STORAGE_LOCK_BUSY');
     }
 
     try {
@@ -108,13 +143,11 @@ export class UserStore {
       }
       fs.renameSync(tmp, DB_FILE);
     } finally {
-      if (lockFd !== null) {
-        try {
-          fs.closeSync(lockFd);
-          fs.unlinkSync(lockFile);
-        } catch {
-          // ignore cleanup error
-        }
+      try {
+        fs.closeSync(lockFd);
+        fs.unlinkSync(lockFile);
+      } catch {
+        // ignore cleanup error
       }
     }
   }
@@ -137,6 +170,7 @@ export class UserStore {
       id: crypto.randomUUID(),
       email,
       passwordHash: hashPassword(password),
+      emailVerified: false,
       createdAt: new Date().toISOString(),
     };
     this.db.users.push(user);
@@ -144,17 +178,209 @@ export class UserStore {
     return { ok: true, user: { id: user.id, email: user.email } };
   }
 
-  authenticateUser(emailRaw: string, password: string): { id: string; email: string } | null {
+  authenticateUser(
+    emailRaw: string,
+    password: string
+  ): { id: string; email: string; emailVerified: boolean } | null {
     const email = emailRaw.trim().toLowerCase();
     const user = this.db.users.find((u) => u.email === email);
     if (!user) return null;
     if (!verifyPassword(password, user.passwordHash)) return null;
-    return { id: user.id, email: user.email };
+    // Legacy users without emailVerified field are treated as verified
+    return { id: user.id, email: user.email, emailVerified: user.emailVerified !== false };
+  }
+
+  findUserByEmail(emailRaw: string): { id: string; email: string; emailVerified: boolean } | null {
+    const email = emailRaw.trim().toLowerCase();
+    const user = this.db.users.find((u) => u.email === email);
+    if (!user) return null;
+    return { id: user.id, email: user.email, emailVerified: user.emailVerified !== false };
   }
 
   findUserById(userId: string): { id: string; email: string } | null {
     const user = this.db.users.find((u) => u.id === userId);
     return user ? { id: user.id, email: user.email } : null;
+  }
+
+  // --- Email OTP Verification & Password Reset (purpose-scoped, HMAC-hashed, 10m TTL, max 3 attempts -> 2m lockout, 60s resend cooldown) ---
+
+  private verificationKey(emailRaw: string, purpose: OtpPurpose): string {
+    return `${purpose}:${emailRaw.trim().toLowerCase()}`;
+  }
+
+  private getPendingRecord(
+    emailRaw: string,
+    purpose: OtpPurpose
+  ): { key: string; record: PendingVerification } | null {
+    const email = emailRaw.trim().toLowerCase();
+    const scopedKey = this.verificationKey(email, purpose);
+    const scoped = this.db.verifications[scopedKey];
+    if (scoped && (scoped.purpose ?? 'verify_email') === purpose) {
+      return { key: scopedKey, record: scoped };
+    }
+    // Backward compatibility with legacy unprefixed verify_email records
+    if (purpose === 'verify_email') {
+      const legacy = this.db.verifications[email];
+      if (legacy && (legacy.purpose ?? 'verify_email') === 'verify_email') {
+        return { key: email, record: legacy };
+      }
+    }
+    return null;
+  }
+
+  private pruneExpiredVerifications(nowMs: number): void {
+    for (const [key, record] of Object.entries(this.db.verifications)) {
+      const expMs = Date.parse(record.expiresAt);
+      const lockMs = record.lockedUntil ? Date.parse(record.lockedUntil) : 0;
+      if (nowMs > expMs && nowMs > lockMs) {
+        delete this.db.verifications[key];
+      }
+    }
+  }
+
+  getVerificationLockoutSec(emailRaw: string, purpose: OtpPurpose = 'verify_email'): number {
+    const found = this.getPendingRecord(emailRaw, purpose);
+    if (!found?.record.lockedUntil) return 0;
+    const remainingMs = Date.parse(found.record.lockedUntil) - Date.now();
+    return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+  }
+
+  getVerificationCooldownSec(emailRaw: string, purpose: OtpPurpose = 'verify_email'): number {
+    const lockoutSec = this.getVerificationLockoutSec(emailRaw, purpose);
+    if (lockoutSec > 0) return lockoutSec;
+    const found = this.getPendingRecord(emailRaw, purpose);
+    if (!found) return 0;
+    const elapsedMs = Date.now() - Date.parse(found.record.lastSentAt);
+    const remainingMs = 60_000 - elapsedMs;
+    return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+  }
+
+  createPendingVerification(
+    emailRaw: string,
+    code: string,
+    purpose: OtpPurpose = 'verify_email'
+  ): { ok: true; cooldownSec: number } | { ok: false; retryAfterSec: number; locked: boolean } {
+    const email = emailRaw.trim().toLowerCase();
+    const now = Date.now();
+    const lockoutSec = this.getVerificationLockoutSec(email, purpose);
+    if (lockoutSec > 0) {
+      return { ok: false, retryAfterSec: lockoutSec, locked: true };
+    }
+
+    const retryAfterSec = this.getVerificationCooldownSec(email, purpose);
+    if (retryAfterSec > 0) {
+      return { ok: false, retryAfterSec, locked: false };
+    }
+
+    this.pruneExpiredVerifications(now);
+    const key = this.verificationKey(email, purpose);
+    this.db.verifications[key] = {
+      email,
+      purpose,
+      codeHash: hashOtpCode(email, code, purpose),
+      expiresAt: new Date(now + 10 * 60 * 1000).toISOString(),
+      attempts: 0,
+      lastSentAt: new Date(now).toISOString(),
+    };
+    this.save();
+    return { ok: true, cooldownSec: 60 };
+  }
+
+  private consumeOtpCode(
+    emailRaw: string,
+    rawCode: string,
+    purpose: OtpPurpose,
+    onVerified?: (user: StoredUser) => void
+  ):
+    | { ok: true; user: { id: string; email: string } }
+    | { ok: false; error: string; status: number; retryAfterSec?: number } {
+    const email = emailRaw.trim().toLowerCase();
+    const code = rawCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      return { ok: false, error: 'Enter a valid 6-digit code.', status: 400 };
+    }
+
+    const user = this.db.users.find((u) => u.email === email);
+    const found = this.getPendingRecord(email, purpose);
+    if (!user || !found) {
+      return { ok: false, error: 'Verification code is invalid or expired.', status: 400 };
+    }
+
+    const { key, record: pending } = found;
+    const now = Date.now();
+    if (pending.lockedUntil) {
+      const lockRemainingMs = Date.parse(pending.lockedUntil) - now;
+      if (lockRemainingMs > 0) {
+        const retryAfterSec = Math.ceil(lockRemainingMs / 1000);
+        return {
+          ok: false,
+          error: `Too many wrong attempts. Try again in ${retryAfterSec}s.`,
+          status: 429,
+          retryAfterSec,
+        };
+      }
+      // Lockout expired: clear exhausted record so user must request a fresh code
+      delete this.db.verifications[key];
+      this.save();
+      return {
+        ok: false,
+        error: 'Previous code locked out and cleared. Request a new code.',
+        status: 400,
+      };
+    }
+
+    if (now > Date.parse(pending.expiresAt)) {
+      delete this.db.verifications[key];
+      this.save();
+      return { ok: false, error: 'Verification code expired. Request a new code.', status: 400 };
+    }
+
+    if (!verifyOtpHash(email, code, pending.codeHash, purpose)) {
+      pending.attempts += 1;
+      if (pending.attempts >= 3) {
+        const lockSec = 120;
+        pending.lockedUntil = new Date(now + lockSec * 1000).toISOString();
+        this.save();
+        return {
+          ok: false,
+          error: `Too many wrong attempts. Locked for ${lockSec}s.`,
+          status: 429,
+          retryAfterSec: lockSec,
+        };
+      }
+      this.save();
+      return { ok: false, error: 'Invalid verification code.', status: 400 };
+    }
+
+    user.emailVerified = true;
+    onVerified?.(user);
+    delete this.db.verifications[key];
+    this.save();
+    return { ok: true, user: { id: user.id, email: user.email } };
+  }
+
+  verifyPendingCode(
+    emailRaw: string,
+    rawCode: string
+  ):
+    | { ok: true; user: { id: string; email: string } }
+    | { ok: false; error: string; status: number; retryAfterSec?: number } {
+    return this.consumeOtpCode(emailRaw, rawCode, 'verify_email');
+  }
+
+  resetPasswordWithCode(
+    emailRaw: string,
+    rawCode: string,
+    newPassword: string
+  ):
+    | { ok: true; user: { id: string; email: string } }
+    | { ok: false; error: string; status: number; retryAfterSec?: number } {
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      return { ok: false, error: 'Password must be 8–128 characters.', status: 400 };
+    }
+    return this.consumeOtpCode(emailRaw, rawCode, 'password_reset', (user) => {
+      user.passwordHash = hashPassword(newPassword);
+    });
   }
 
   // --- Structured User State (strictly scoped by userId) ---

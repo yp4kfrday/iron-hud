@@ -1,9 +1,13 @@
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   clearSessionCookie,
+  generateOtpCode,
+  isEmailDeliveryConfigured,
+  isEmailVerificationRequired,
   parseCookies,
   RateLimiter,
   safeLog,
+  sendVerificationEmail,
   SESSION_COOKIE_NAME,
   setSessionCookie,
   signSessionJwt,
@@ -26,9 +30,12 @@ const apiRateLimiter = new RateLimiter(120, 60 * 1000); // 120 req / min per IP
 const MAX_BODY_BYTES = 1024 * 512; // 512 KB
 
 function getClientIp(req: IncomingMessage): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+  // Only trust X-Forwarded-For when explicitly running behind a trusted reverse proxy
+  if (process.env.TRUST_PROXY === 'true') {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.trim()) {
+      return fwd.split(',')[0].trim();
+    }
   }
   return req.socket.remoteAddress || 'unknown';
 }
@@ -148,6 +155,25 @@ const server = http.createServer(async (req, res) => {
       if (!result.ok) {
         return sendJson(res, 400, { error: result.error });
       }
+
+      if (isEmailVerificationRequired()) {
+        const code = generateOtpCode();
+        const pending = store.createPendingVerification(result.user.email, code);
+        const delivery = await sendVerificationEmail(result.user.email, code);
+        if (!delivery.ok) {
+          return sendJson(res, 503, { error: delivery.error });
+        }
+        safeLog('info', 'user_registered_pending_verification', {
+          userId: result.user.id,
+          email: result.user.email,
+        });
+        return sendJson(res, 201, {
+          requiresVerification: true,
+          email: result.user.email,
+          cooldownSec: pending.ok ? pending.cooldownSec : pending.retryAfterSec,
+        });
+      }
+
       const token = signSessionJwt(result.user.id, result.user.email);
       setSessionCookie(res, token);
       safeLog('info', 'user_registered', { userId: result.user.id, email: result.user.email });
@@ -163,10 +189,149 @@ const server = http.createServer(async (req, res) => {
         safeLog('warn', 'login_failed', { ip, email });
         return sendJson(res, 401, { error: 'Invalid email or password.' });
       }
+
+      if (isEmailVerificationRequired() && !user.emailVerified) {
+        const lockoutSec = store.getVerificationLockoutSec(user.email);
+        if (lockoutSec > 0) {
+          return sendJson(res, 200, {
+            requiresVerification: true,
+            email: user.email,
+            cooldownSec: lockoutSec,
+            lockedSec: lockoutSec,
+          });
+        }
+
+        let cooldownSec = store.getVerificationCooldownSec(user.email);
+        if (cooldownSec === 0) {
+          const code = generateOtpCode();
+          const pending = store.createPendingVerification(user.email, code);
+          if (pending.ok) {
+            const delivery = await sendVerificationEmail(user.email, code);
+            if (!delivery.ok) {
+              return sendJson(res, 503, { error: delivery.error });
+            }
+            cooldownSec = pending.cooldownSec;
+          } else {
+            cooldownSec = pending.retryAfterSec;
+          }
+        }
+        return sendJson(res, 200, {
+          requiresVerification: true,
+          email: user.email,
+          cooldownSec,
+        });
+      }
+
       const token = signSessionJwt(user.id, user.email);
       setSessionCookie(res, token);
       safeLog('info', 'user_logged_in', { userId: user.id });
-      return sendJson(res, 200, { user });
+      return sendJson(res, 200, { user: { id: user.id, email: user.email } });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/verify-email') {
+      const body = await readJsonBody(req);
+      const email = typeof body.email === 'string' ? body.email : '';
+      const code = typeof body.code === 'string' ? body.code : '';
+      const verified = store.verifyPendingCode(email, code);
+      if (!verified.ok) {
+        safeLog('warn', 'email_verify_failed', { ip, email, status: verified.status });
+        if (verified.retryAfterSec) {
+          res.setHeader('Retry-After', String(verified.retryAfterSec));
+        }
+        return sendJson(res, verified.status, {
+          error: verified.error,
+          ...(verified.retryAfterSec ? { retryAfterSec: verified.retryAfterSec } : {}),
+        });
+      }
+      const token = signSessionJwt(verified.user.id, verified.user.email);
+      setSessionCookie(res, token);
+      safeLog('info', 'email_verified', { userId: verified.user.id });
+      return sendJson(res, 200, { user: verified.user });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/resend-code') {
+      const body = await readJsonBody(req);
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!email) {
+        return sendJson(res, 400, { error: 'Email is required.' });
+      }
+      const user = store.findUserByEmail(email);
+      if (!user || user.emailVerified) {
+        // Generic 200 response to avoid email enumeration for unknown or already-verified addresses
+        return sendJson(res, 200, { ok: true, cooldownSec: 60 });
+      }
+
+      const code = generateOtpCode();
+      const pending = store.createPendingVerification(email, code);
+      if (!pending.ok) {
+        res.setHeader('Retry-After', String(pending.retryAfterSec));
+        return sendJson(res, 429, {
+          error: pending.locked
+            ? `Verification locked. Wait ${pending.retryAfterSec}s before requesting a new code.`
+            : `Please wait ${pending.retryAfterSec}s before resending.`,
+          retryAfterSec: pending.retryAfterSec,
+          locked: pending.locked,
+        });
+      }
+
+      const delivery = await sendVerificationEmail(email, code);
+      if (!delivery.ok) {
+        return sendJson(res, 503, { error: delivery.error });
+      }
+      safeLog('info', 'verification_code_resent', { userId: user.id });
+      return sendJson(res, 200, { ok: true, cooldownSec: pending.cooldownSec });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/forgot-password') {
+      const body = await readJsonBody(req);
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!email) {
+        return sendJson(res, 400, { error: 'Email is required.' });
+      }
+      if (!isEmailDeliveryConfigured()) {
+        return sendJson(res, 503, {
+          error: 'Password reset email service is not configured.',
+        });
+      }
+
+      const user = store.findUserByEmail(email);
+      if (user) {
+        const code = generateOtpCode();
+        const pending = store.createPendingVerification(email, code, 'password_reset');
+        if (pending.ok) {
+          const delivery = await sendVerificationEmail(email, code, 'password_reset');
+          if (delivery.ok) {
+            safeLog('info', 'password_reset_code_sent', { userId: user.id });
+          } else {
+            safeLog('error', 'password_reset_delivery_failed', { userId: user.id });
+          }
+        }
+      }
+
+      // Always return generic 200 to prevent account enumeration
+      return sendJson(res, 200, { ok: true, cooldownSec: 60 });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/reset-password') {
+      const body = await readJsonBody(req);
+      const email = typeof body.email === 'string' ? body.email : '';
+      const code = typeof body.code === 'string' ? body.code : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      const result = store.resetPasswordWithCode(email, code, newPassword);
+      if (!result.ok) {
+        safeLog('warn', 'password_reset_failed', { ip, email, status: result.status });
+        if (result.retryAfterSec) {
+          res.setHeader('Retry-After', String(result.retryAfterSec));
+        }
+        return sendJson(res, result.status, {
+          error: result.error,
+          ...(result.retryAfterSec ? { retryAfterSec: result.retryAfterSec } : {}),
+        });
+      }
+      const token = signSessionJwt(result.user.id, result.user.email);
+      setSessionCookie(res, token);
+      safeLog('info', 'password_reset_completed', { userId: result.user.id });
+      return sendJson(res, 200, { user: result.user });
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
@@ -353,6 +518,7 @@ const server = http.createServer(async (req, res) => {
     const code = err instanceof Error ? err.message : 'INTERNAL_ERROR';
     if (code === 'PAYLOAD_TOO_LARGE') return sendJson(res, 413, { error: 'Payload too large.' });
     if (code === 'INVALID_JSON') return sendJson(res, 400, { error: 'Invalid JSON body.' });
+    if (code === 'STORAGE_LOCK_BUSY') return sendJson(res, 503, { error: 'Storage busy, please retry.' });
     safeLog('error', 'unhandled_api_error', { path: pathname, error: code });
     return sendJson(res, 500, { error: 'Internal server error.' });
   }

@@ -114,6 +114,8 @@ export interface AuthUser {
   email: string;
 }
 
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
 export type MemoryCategory = 'preference' | 'injury' | 'goal' | 'note';
 
 export interface UserMemoryItem {

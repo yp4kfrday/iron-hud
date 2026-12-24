@@ -7,6 +7,19 @@ import {
   WorkoutSession,
 } from '../types/workout';
 
+export class ApiError extends Error {
+  status: number;
+  retryAfterSec?: number;
+  locked?: boolean;
+
+  constructor(message: string, status: number, retryAfterSec?: number, locked?: boolean) {
+    super(message);
+    this.status = status;
+    this.retryAfterSec = retryAfterSec;
+    this.locked = locked;
+  }
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -18,9 +31,18 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
 
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const data = (await res.json().catch(() => ({}))) as T & {
+    error?: string;
+    retryAfterSec?: number;
+    locked?: boolean;
+  };
   if (!res.ok) {
-    throw new Error(data.error || `API error (${res.status})`);
+    throw new ApiError(
+      data.error || `API error (${res.status})`,
+      res.status,
+      typeof data.retryAfterSec === 'number' ? data.retryAfterSec : undefined,
+      typeof data.locked === 'boolean' ? data.locked : undefined
+    );
   }
   return data;
 }
@@ -48,18 +70,56 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
   }
 }
 
-export async function registerAccount(email: string, password: string): Promise<AuthUser> {
-  const res = await apiFetch<{ user: AuthUser }>('/api/auth/register', {
+export type AuthResponse =
+  | { user: AuthUser }
+  | { requiresVerification: true; email: string; cooldownSec?: number; lockedSec?: number };
+
+export async function registerAccount(email: string, password: string): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function loginAccount(email: string, password: string): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function verifyEmailCode(email: string, code: string): Promise<AuthUser> {
+  const res = await apiFetch<{ user: AuthUser }>('/api/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ email, code }),
   });
   return res.user;
 }
 
-export async function loginAccount(email: string, password: string): Promise<AuthUser> {
-  const res = await apiFetch<{ user: AuthUser }>('/api/auth/login', {
+export async function resendVerificationCode(email: string): Promise<{ cooldownSec: number }> {
+  const res = await apiFetch<{ ok: boolean; cooldownSec?: number }>('/api/auth/resend-code', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email }),
+  });
+  return { cooldownSec: res.cooldownSec ?? 60 };
+}
+
+export async function forgotPassword(email: string): Promise<{ cooldownSec: number }> {
+  const res = await apiFetch<{ ok: boolean; cooldownSec?: number }>('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+  return { cooldownSec: res.cooldownSec ?? 60 };
+}
+
+export async function resetPassword(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<AuthUser> {
+  const res = await apiFetch<{ user: AuthUser }>('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, newPassword }),
   });
   return res.user;
 }

@@ -14,11 +14,13 @@ import {
   AuthUser,
   Language,
   MemoryCategory,
+  SyncStatus,
   ThemeMode,
   UserMemoryItem,
   WorkoutSession,
 } from '../types/workout';
 import { AccountMemorySection } from './AccountMemorySection';
+import { AuthResponse } from '../utils/api';
 import { downloadTextFile } from '../utils/export';
 import { t } from '../utils/i18n';
 import { testAIConnection } from '../utils/llm';
@@ -30,9 +32,16 @@ interface SettingsViewProps {
   backendAvailable: boolean;
   serverCloudAiConfigured: boolean;
   user: AuthUser | null;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  onRetrySync: () => Promise<void>;
   memoryItems: UserMemoryItem[];
-  onLogin: (email: string, password: string) => Promise<void>;
-  onRegister: (email: string, password: string) => Promise<void>;
+  onLogin: (email: string, password: string) => Promise<AuthResponse>;
+  onRegister: (email: string, password: string) => Promise<AuthResponse>;
+  onVerifyEmail: (email: string, code: string) => Promise<void>;
+  onResendCode: (email: string) => Promise<{ cooldownSec: number }>;
+  onForgotPassword: (email: string) => Promise<{ cooldownSec: number }>;
+  onResetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   onLogout: () => Promise<void>;
   onAddMemory: (category: MemoryCategory, content: string) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
@@ -87,9 +96,16 @@ export function SettingsView({
   backendAvailable,
   serverCloudAiConfigured,
   user,
+  syncStatus,
+  syncError,
+  onRetrySync,
   memoryItems,
   onLogin,
   onRegister,
+  onVerifyEmail,
+  onResendCode,
+  onForgotPassword,
+  onResetPassword,
   onLogout,
   onAddMemory,
   onDeleteMemory,
@@ -166,7 +182,7 @@ export function SettingsView({
     PROVIDER_PRESETS.find((p) => p.id === settings.aiProvider) || PROVIDER_PRESETS[0];
 
   return (
-    <div className="space-y-3.5 pb-28">
+    <div className="space-y-3.5 pb-28 md:pb-10">
       <header className="pb-2 border-b hud-border">
         <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
           {t(lang, 'settingsSubtitle')}
@@ -181,9 +197,16 @@ export function SettingsView({
         backendAvailable={backendAvailable}
         serverCloudAiConfigured={serverCloudAiConfigured}
         user={user}
+        syncStatus={syncStatus}
+        syncError={syncError}
+        onRetrySync={onRetrySync}
         memoryItems={memoryItems}
         onLogin={onLogin}
         onRegister={onRegister}
+        onVerifyEmail={onVerifyEmail}
+        onResendCode={onResendCode}
+        onForgotPassword={onForgotPassword}
+        onResetPassword={onResetPassword}
         onLogout={onLogout}
         onAddMemory={onAddMemory}
         onDeleteMemory={onDeleteMemory}

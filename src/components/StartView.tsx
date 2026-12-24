@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import { WORKOUT_PRESETS } from '../data/presets';
 import {
+  AuthUser,
   CustomWorkoutTemplate,
   Language,
+  SyncStatus,
   WorkoutPreset,
   WorkoutSession,
 } from '../types/workout';
@@ -34,6 +36,10 @@ interface StartViewProps {
   history: WorkoutSession[];
   customTemplates: CustomWorkoutTemplate[];
   lang: Language;
+  backendAvailable: boolean;
+  user: AuthUser | null;
+  syncStatus: SyncStatus;
+  onOpenSettings: () => void;
   onStartPreset: (preset: WorkoutPreset) => void;
   onStartCustomTemplate: (template: CustomWorkoutTemplate) => void;
   onCreateTemplate: () => void;
@@ -61,6 +67,10 @@ export function StartView({
   history,
   customTemplates,
   lang,
+  backendAvailable,
+  user,
+  syncStatus,
+  onOpenSettings,
   onStartPreset,
   onStartCustomTemplate,
   onCreateTemplate,
@@ -125,13 +135,46 @@ export function StartView({
   };
 
   return (
-    <div className="space-y-3 md:space-y-4 pb-20 md:pb-28">
+    <div className="space-y-3 md:space-y-4 pb-20 md:pb-10">
       {/* Top Character HUD */}
       <section className="hud-surface rounded-2xl p-3.5 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
-              IRON HUD // {getRankLabel(profile.rank, lang)}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+                IRON HUD // {getRankLabel(profile.rank, lang)}
+              </div>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className={`md:hidden font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-md ${
+                  user
+                    ? syncStatus === 'error'
+                      ? 'hud-warn-box'
+                      : 'hud-badge-emerald'
+                    : 'hud-subtle hud-text-muted'
+                }`}
+              >
+                {user
+                  ? syncStatus === 'syncing'
+                    ? lang === 'en'
+                      ? 'SYNC...'
+                      : 'СИНК...'
+                    : syncStatus === 'error'
+                      ? lang === 'en'
+                        ? 'SYNC ERR'
+                        : 'ОШИБКА'
+                      : lang === 'en'
+                        ? 'SYNCED'
+                        : 'СИНК'
+                  : backendAvailable
+                    ? lang === 'en'
+                      ? 'GUEST'
+                      : 'ГОСТЬ'
+                    : lang === 'en'
+                      ? 'LOCAL'
+                      : 'ЛОКАЛЬНО'}
+              </button>
             </div>
             <div className="flex items-baseline gap-2 mt-0.5">
               <span className="font-mono text-2xl font-bold tracking-tight hud-text tabular-nums">

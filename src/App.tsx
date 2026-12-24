@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActiveWorkoutView } from "./components/ActiveWorkoutView";
 import { BottomNav, TabId } from "./components/BottomNav";
+import { DesktopTopBar } from "./components/DesktopTopBar";
 import { HistoryView } from "./components/HistoryView";
 import { SettingsView } from "./components/SettingsView";
 import { StartView } from "./components/StartView";
@@ -12,12 +13,14 @@ import {
 	AuthUser,
 	CustomWorkoutTemplate,
 	MemoryCategory,
+	SyncStatus,
 	UserMemoryItem,
 	WorkoutAnalysis,
 	WorkoutPreset,
 	WorkoutSession,
 } from "./types/workout";
 import {
+	AuthResponse,
 	clearUserMemory,
 	createUserMemory,
 	deleteUserMemory,
@@ -26,10 +29,14 @@ import {
 	fetchHealth,
 	fetchUserMemory,
 	fetchUserState,
+	forgotPassword,
 	loginAccount,
 	logoutAccount,
 	registerAccount,
+	resendVerificationCode,
+	resetPassword,
 	syncUserState,
+	verifyEmailCode,
 } from "./utils/api";
 import {
 	playSetCompleteSound,
@@ -39,6 +46,7 @@ import {
 } from "./utils/audio";
 import { sanitizeDisplayText } from "./utils/sanitize";
 import {
+	DEFAULT_SETTINGS,
 	findPreviousExercise,
 	loadActiveWorkout,
 	loadCustomTemplates,
@@ -52,6 +60,12 @@ import {
 	saveSettings,
 } from "./utils/storage";
 import { calcSessionMetrics } from "./utils/xp";
+
+interface GuestSnapshot {
+	history: WorkoutSession[];
+	customTemplates: CustomWorkoutTemplate[];
+	settings: AppSettings;
+}
 
 export function App() {
 	const [tab, setTab] = useState<TabId>("workout");
@@ -68,9 +82,18 @@ export function App() {
 	const [restTotalSec, setRestTotalSec] = useState<number>(
 		settings.defaultRestSec,
 	);
+	const [restRemainingSec, setRestRemainingSec] = useState<number | null>(null);
+	const [xpToast, setXpToast] = useState<{ id: number; delta: number } | null>(
+		null,
+	);
+
 	const [backendAvailable, setBackendAvailable] = useState(false);
 	const [serverCloudAiConfigured, setServerCloudAiConfigured] = useState(false);
 	const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+	const [isHydrated, setIsHydrated] = useState(false);
+	const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+	const [syncError, setSyncError] = useState<string | null>(null);
+
 	const [memoryItems, setMemoryItems] = useState<UserMemoryItem[]>(() =>
 		loadGuestMemory(),
 	);
@@ -82,6 +105,88 @@ export function App() {
 		isEditingExisting: boolean;
 	} | null>(null);
 
+	const skipNextAutoSyncRef = useRef(false);
+
+	const hydrateAuthenticatedAccount = useCallback(
+		async (
+			user: AuthUser,
+			guestSnapshot: GuestSnapshot | null,
+			isCancelled?: () => boolean,
+		) => {
+			setIsHydrated(false);
+			setSyncStatus("syncing");
+			setSyncError(null);
+			setAuthUser(user);
+
+			try {
+				const [state, mem] = await Promise.all([
+					fetchUserState(),
+					fetchUserMemory(),
+				]);
+				if (isCancelled?.()) return;
+
+				const isServerEmpty =
+					state.workouts.length === 0 && state.customTemplates.length === 0;
+				const hasGuestData = Boolean(
+					guestSnapshot &&
+						(guestSnapshot.history.length > 0 ||
+							guestSnapshot.customTemplates.length > 0),
+				);
+
+				if (isServerEmpty && guestSnapshot && hasGuestData) {
+					// Brand-new empty account: migrate guest workouts & custom templates once
+					const mergedSettings: AppSettings = {
+						...DEFAULT_SETTINGS,
+						...guestSnapshot.settings,
+						...state.settings,
+					};
+					await syncUserState(
+						mergedSettings,
+						guestSnapshot.history,
+						guestSnapshot.customTemplates,
+					);
+					if (isCancelled?.()) return;
+
+					// Clear migrated guest workouts/templates so they won't leak into another account on logout
+					saveHistory([]);
+					saveCustomTemplates([]);
+
+					skipNextAutoSyncRef.current = true;
+					setHistory(guestSnapshot.history);
+					setCustomTemplates(guestSnapshot.customTemplates);
+					setSettings(mergedSettings);
+					setMemoryItems(mem);
+				} else {
+					// Returning account (or empty account with no guest data): load server state cleanly
+					skipNextAutoSyncRef.current = true;
+					setHistory(state.workouts);
+					setCustomTemplates(state.customTemplates);
+					setSettings({ ...DEFAULT_SETTINGS, ...state.settings });
+					setMemoryItems(mem);
+				}
+
+				if (guestSnapshot) {
+					setActiveWorkout(null);
+					setSelectedSessionId(null);
+					setRestEndMs(null);
+					setRestRemainingSec(null);
+				}
+
+				setIsHydrated(true);
+				setSyncStatus("synced");
+			} catch (err) {
+				if (isCancelled?.()) return;
+				// Keep isHydrated = false so auto-sync NEVER overwrites server data
+				setIsHydrated(false);
+				setSyncStatus("error");
+				setSyncError(
+					err instanceof Error ? err.message : "Failed to load account state",
+				);
+			}
+		},
+		[],
+	);
+
 	// Check optional backend health & existing HttpOnly session on mount (falls back to guest mode seamlessly)
 	useEffect(() => {
 		let cancelled = false;
@@ -92,87 +197,173 @@ export function App() {
 			setServerCloudAiConfigured(health.serverCloudAiConfigured);
 			const me = await fetchCurrentUser();
 			if (cancelled || !me) return;
-			setAuthUser(me);
-			try {
-				const [state, mem] = await Promise.all([
-					fetchUserState(),
-					fetchUserMemory(),
-				]);
-				if (cancelled) return;
-				if (state.workouts.length > 0) setHistory(state.workouts);
-				if (state.customTemplates.length > 0) {
-					setCustomTemplates(state.customTemplates);
-				}
-				if (state.settings && Object.keys(state.settings).length > 0) {
-					setSettings((prev) => ({ ...prev, ...state.settings }));
-				}
-				setMemoryItems(mem);
-			} catch {
-				// keep local state if sync fails
-			}
+			await hydrateAuthenticatedAccount(me, null, () => cancelled);
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [hydrateAuthenticatedAccount]);
 
-	// Persist custom templates locally
+	// Persist guest data strictly when NOT signed in (prevents leaking account data into guest storage)
 	useEffect(() => {
-		saveCustomTemplates(customTemplates);
-	}, [customTemplates]);
+		if (!authUser) {
+			saveHistory(history);
+		}
+	}, [authUser, history]);
 
-	// Sync structured user state (settings + workouts + customTemplates) when authenticated
 	useEffect(() => {
-		if (!authUser || !backendAvailable) return;
-		const id = window.setTimeout(() => {
-			void syncUserState(settings, history, customTemplates).catch(() => {});
-		}, 600);
-		return () => window.clearTimeout(id);
-	}, [authUser, backendAvailable, settings, history, customTemplates]);
+		if (!authUser) {
+			saveCustomTemplates(customTemplates);
+		}
+	}, [authUser, customTemplates]);
 
-	// Persist guest memory locally when not signed in
+	useEffect(() => {
+		if (!authUser) {
+			saveActiveWorkout(activeWorkout);
+		}
+	}, [authUser, activeWorkout]);
+
 	useEffect(() => {
 		if (!authUser) {
 			saveGuestMemory(memoryItems);
 		}
 	}, [authUser, memoryItems]);
 
-	const handleAuthSuccess = async (user: AuthUser) => {
-		setAuthUser(user);
-		try {
-			const [state, mem] = await Promise.all([
-				fetchUserState(),
-				fetchUserMemory(),
-			]);
-			if (state.workouts.length > 0) setHistory(state.workouts);
-			else if (history.length > 0)
-				await syncUserState(settings, history, customTemplates);
-			if (state.customTemplates.length > 0) {
-				setCustomTemplates(state.customTemplates);
-			}
-			if (state.settings && Object.keys(state.settings).length > 0) {
-				setSettings((prev) => ({ ...prev, ...state.settings }));
-			}
-			setMemoryItems(mem);
-		} catch {
-			// ignore
+	useEffect(() => {
+		if (!authUser) {
+			saveSettings(settings);
 		}
+		document.documentElement.setAttribute("data-theme", settings.theme);
+		const metaTheme = document.querySelector('meta[name="theme-color"]');
+		if (metaTheme) {
+			metaTheme.setAttribute(
+				"content",
+				settings.theme === "light" ? "#f4f4f5" : "#09090b",
+			);
+		}
+	}, [authUser, settings]);
+
+	// Debounced sync to server ONLY when authenticated AND hydrated
+	useEffect(() => {
+		if (!authUser || !backendAvailable || !isHydrated) return;
+		if (skipNextAutoSyncRef.current) {
+			skipNextAutoSyncRef.current = false;
+			return;
+		}
+
+		setSyncStatus("syncing");
+		setSyncError(null);
+		const id = window.setTimeout(() => {
+			void syncUserState(settings, history, customTemplates)
+				.then(() => {
+					setSyncStatus("synced");
+				})
+				.catch((err) => {
+					setSyncStatus("error");
+					setSyncError(
+						err instanceof Error ? err.message : "Failed to sync state",
+					);
+				});
+		}, 600);
+		return () => window.clearTimeout(id);
+	}, [authUser, backendAvailable, isHydrated, settings, history, customTemplates]);
+
+	const handleLogin = async (
+		email: string,
+		password: string,
+	): Promise<AuthResponse> => {
+		const guestSnapshot: GuestSnapshot = {
+			history,
+			customTemplates,
+			settings,
+		};
+		const res = await loginAccount(email, password);
+		if ("user" in res) {
+			await hydrateAuthenticatedAccount(res.user, guestSnapshot);
+		}
+		return res;
 	};
 
-	const handleLogin = async (email: string, password: string) => {
-		const user = await loginAccount(email, password);
-		await handleAuthSuccess(user);
+	const handleRegister = async (
+		email: string,
+		password: string,
+	): Promise<AuthResponse> => {
+		const guestSnapshot: GuestSnapshot = {
+			history,
+			customTemplates,
+			settings,
+		};
+		const res = await registerAccount(email, password);
+		if ("user" in res) {
+			await hydrateAuthenticatedAccount(res.user, guestSnapshot);
+		}
+		return res;
 	};
 
-	const handleRegister = async (email: string, password: string) => {
-		const user = await registerAccount(email, password);
-		await handleAuthSuccess(user);
+	const handleVerifyEmail = async (email: string, code: string) => {
+		const guestSnapshot: GuestSnapshot = {
+			history,
+			customTemplates,
+			settings,
+		};
+		const user = await verifyEmailCode(email, code);
+		await hydrateAuthenticatedAccount(user, guestSnapshot);
+	};
+
+	const handleResendCode = async (email: string) => {
+		return resendVerificationCode(email);
+	};
+
+	const handleForgotPassword = async (email: string) => {
+		return forgotPassword(email);
+	};
+
+	const handleResetPassword = async (
+		email: string,
+		code: string,
+		newPassword: string,
+	) => {
+		const guestSnapshot: GuestSnapshot = {
+			history,
+			customTemplates,
+			settings,
+		};
+		const user = await resetPassword(email, code, newPassword);
+		await hydrateAuthenticatedAccount(user, guestSnapshot);
+	};
+
+	const handleRetrySync = async () => {
+		if (!authUser || !backendAvailable) return;
+		if (!isHydrated) {
+			await hydrateAuthenticatedAccount(authUser, null);
+			return;
+		}
+		setSyncStatus("syncing");
+		setSyncError(null);
+		try {
+			await syncUserState(settings, history, customTemplates);
+			setSyncStatus("synced");
+		} catch (err) {
+			setSyncStatus("error");
+			setSyncError(err instanceof Error ? err.message : "Sync failed");
+		}
 	};
 
 	const handleLogout = async () => {
 		await logoutAccount().catch(() => {});
+		setIsHydrated(false);
+		setSyncStatus("idle");
+		setSyncError(null);
 		setAuthUser(null);
+		// Restore React state strictly from isolated guest storage (never keeps previous account state)
+		setHistory(loadHistory());
+		setCustomTemplates(loadCustomTemplates());
+		setSettings(loadSettings());
 		setMemoryItems(loadGuestMemory());
+		setActiveWorkout(loadActiveWorkout());
+		setSelectedSessionId(null);
+		setRestEndMs(null);
+		setRestRemainingSec(null);
 	};
 
 	const handleAddMemory = async (category: MemoryCategory, content: string) => {
@@ -223,30 +414,6 @@ export function App() {
 			2,
 		);
 	};
-	const [restRemainingSec, setRestRemainingSec] = useState<number | null>(null);
-	const [xpToast, setXpToast] = useState<{ id: number; delta: number } | null>(
-		null,
-	);
-
-	useEffect(() => {
-		saveHistory(history);
-	}, [history]);
-
-	useEffect(() => {
-		saveActiveWorkout(activeWorkout);
-	}, [activeWorkout]);
-
-	useEffect(() => {
-		saveSettings(settings);
-		document.documentElement.setAttribute("data-theme", settings.theme);
-		const metaTheme = document.querySelector('meta[name="theme-color"]');
-		if (metaTheme) {
-			metaTheme.setAttribute(
-				"content",
-				settings.theme === "light" ? "#f4f4f5" : "#09090b",
-			);
-		}
-	}, [settings]);
 
 	useEffect(() => {
 		if (restEndMs === null) {
@@ -520,7 +687,20 @@ export function App() {
 	return (
 		<div className="min-h-screen hud-canvas">
 			<div aria-hidden="true" className="safe-status-bar" />
-			<main className="max-w-lg mx-auto px-3.5 safe-top">
+
+			<DesktopTopBar
+				activeTab={tab}
+				lang={settings.language}
+				onSelect={setTab}
+				hasActiveWorkout={Boolean(activeWorkout)}
+				historyCount={history.length}
+				backendAvailable={backendAvailable}
+				user={authUser}
+				syncStatus={syncStatus}
+				syncError={syncError}
+			/>
+
+			<main className="max-w-lg md:max-w-3xl lg:max-w-4xl mx-auto px-3.5 md:px-6 safe-top">
 				{tab === "workout" &&
 					(activeWorkout ? (
 						<ActiveWorkoutView
@@ -544,6 +724,10 @@ export function App() {
 							history={history}
 							customTemplates={customTemplates}
 							lang={settings.language}
+							backendAvailable={backendAvailable}
+							user={authUser}
+							syncStatus={syncStatus}
+							onOpenSettings={() => setTab("settings")}
 							onStartPreset={handleStartPreset}
 							onStartCustomTemplate={handleStartCustomTemplate}
 							onCreateTemplate={() =>
@@ -574,9 +758,16 @@ export function App() {
 						backendAvailable={backendAvailable}
 						serverCloudAiConfigured={serverCloudAiConfigured}
 						user={authUser}
+						syncStatus={syncStatus}
+						syncError={syncError}
+						onRetrySync={handleRetrySync}
 						memoryItems={memoryItems}
 						onLogin={handleLogin}
 						onRegister={handleRegister}
+						onVerifyEmail={handleVerifyEmail}
+						onResendCode={handleResendCode}
+						onForgotPassword={handleForgotPassword}
+						onResetPassword={handleResetPassword}
 						onLogout={handleLogout}
 						onAddMemory={handleAddMemory}
 						onDeleteMemory={handleDeleteMemory}
@@ -609,7 +800,9 @@ export function App() {
 					history={history}
 					settings={settings}
 					memoryItems={memoryItems}
-					useServerProxy={Boolean(authUser && backendAvailable && serverCloudAiConfigured)}
+					useServerProxy={Boolean(
+						authUser && backendAvailable && serverCloudAiConfigured,
+					)}
 					onUpdateAnalysis={handleUpdateAnalysis}
 					onSaveAsTemplate={handleSaveSessionAsTemplate}
 					onClose={() => setSelectedSessionId(null)}

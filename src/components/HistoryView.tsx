@@ -163,7 +163,7 @@ export function HistoryView({
   );
 
   return (
-    <div className="space-y-3.5 pb-24 md:pb-32">
+    <div className="space-y-3.5 pb-24 md:pb-10">
       <header className="flex items-center justify-between gap-2 pb-2 border-b hud-border">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
