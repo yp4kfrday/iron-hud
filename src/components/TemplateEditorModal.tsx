@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ClipboardPaste, Plus, Trash2, X } from 'lucide-react';
-import { MUSCLE_GROUPS, QUICK_EXERCISES } from '../data/presets';
+import { MUSCLE_GROUPS, QUICK_EXERCISES, TEMPLATE_EXERCISE_SUGGESTIONS } from '../data/presets';
 import {
   CustomTemplateExercise,
   CustomWorkoutTemplate,
@@ -32,9 +32,16 @@ export function TemplateEditorModal({
     initial?.exercises ? initial.exercises.map((e) => ({ ...e })) : []
   );
   const [newExName, setNewExName] = useState('');
-  const [newExGroup, setNewExGroup] = useState<MuscleGroup>('грудь');
+  const [selectedGroup, setSelectedGroup] = useState<MuscleGroup | 'all'>('all');
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
+
+  const filteredSuggestions =
+    selectedGroup === 'all'
+      ? QUICK_EXERCISES.slice(0, 6)
+      : TEMPLATE_EXERCISE_SUGGESTIONS.filter((item) => item.muscleGroup === selectedGroup).slice(0, 6);
+
+  const customExerciseGroup: MuscleGroup = selectedGroup === 'all' ? 'всё тело' : selectedGroup;
 
   const handleParsePaste = () => {
     const parsed = parseTemplateExercisesFromText(pasteText);
@@ -135,7 +142,7 @@ export function TemplateEditorModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={lang === 'en' ? 'e.g. Upper A' : 'Напр.: Верх А / Грудь + Спина'}
-            className="hud-input w-full h-10 rounded-xl px-3 text-sm font-medium"
+            className="hud-input w-full h-10 rounded-xl px-3 text-sm font-normal placeholder:text-xs placeholder:font-normal"
           />
         </div>
 
@@ -268,7 +275,7 @@ export function TemplateEditorModal({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    addExercise(newExName, newExGroup);
+                    addExercise(newExName, customExerciseGroup);
                   }
                 }}
                 placeholder={lang === 'en' ? 'Add exercise...' : 'Добавить упражнение...'}
@@ -277,7 +284,7 @@ export function TemplateEditorModal({
               <button
                 type="button"
                 disabled={!newExName.trim()}
-                onClick={() => addExercise(newExName, newExGroup)}
+                onClick={() => addExercise(newExName, customExerciseGroup)}
                 className="btn-secondary h-9 px-2.5 rounded-lg flex items-center justify-center shrink-0"
                 aria-label="Add exercise"
               >
@@ -285,14 +292,23 @@ export function TemplateEditorModal({
               </button>
             </div>
 
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-nowrap gap-1 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setSelectedGroup('all')}
+                className={`shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[9px] uppercase font-bold ${
+                  selectedGroup === 'all' ? 'hud-pill-active' : 'hud-pill'
+                }`}
+              >
+                {lang === 'en' ? 'All' : 'Все'}
+              </button>
               {MUSCLE_GROUPS.map((g) => (
                 <button
                   key={g}
                   type="button"
-                  onClick={() => setNewExGroup(g)}
-                  className={`px-2 py-0.5 rounded-md font-mono text-[9px] uppercase font-bold ${
-                    newExGroup === g ? 'hud-pill-active' : 'hud-pill'
+                  onClick={() => setSelectedGroup(g)}
+                  className={`shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md font-mono text-[9px] uppercase font-bold ${
+                    selectedGroup === g ? 'hud-pill-active' : 'hud-pill'
                   }`}
                 >
                   {getMuscleGroupLabel(g, lang)}
@@ -301,7 +317,7 @@ export function TemplateEditorModal({
             </div>
 
             <div className="flex flex-wrap gap-1 pt-1 border-t hud-border">
-              {QUICK_EXERCISES.slice(0, 6).map((item) => (
+              {filteredSuggestions.map((item) => (
                 <button
                   key={item.name}
                   type="button"

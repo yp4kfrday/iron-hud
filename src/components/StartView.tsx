@@ -279,13 +279,13 @@ export function StartView({
         </div>
       </section>
 
-      {/* Next Focus (Conditional) */}
+      {/* Next Focus (Conditional — quiet banner so primary CTA leads) */}
       {nextFocusText && (
-        <div className="hud-surface-elevated rounded-xl px-3 py-2 flex items-start md:items-center gap-2">
-          <span className="hud-pill-active font-mono text-[10px] font-bold uppercase tracking-wider rounded-md px-1.5 py-0.5 shrink-0 mt-0.5 md:mt-0">
+        <div className="hud-subtle rounded-xl px-3 py-2 flex items-start md:items-center gap-2.5">
+          <span className="font-mono text-[9px] font-bold uppercase tracking-wider hud-emerald border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-bg)] rounded-md px-1.5 py-0.5 shrink-0 mt-0.5 md:mt-0">
             {t(lang, 'focusBadge')}
           </span>
-          <p className="font-mono text-[11px] hud-text-secondary leading-snug break-words">
+          <p className="font-mono text-[11px] hud-text-muted leading-snug break-words">
             {nextFocusText}
           </p>
         </div>
@@ -410,60 +410,52 @@ export function StartView({
         </div>
       )}
 
-      {/* Optional Starter Templates & Demo Prompt */}
-      <div className="hud-surface rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-        <span className="font-mono text-[10px] hud-text-muted">
-          {history.length === 0
-            ? t(lang, 'emptyHistoryHint')
-            : lang === 'en'
-              ? 'Optional starter templates'
-              : 'Базовые шаблоны (опционально)'}
-        </span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {customTemplates.length === 0 && (
-            <>
-              <button
-                type="button"
-                onClick={onCreateTemplate}
-                className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
-              >
-                <Plus className="w-3 h-3" />
-                {lang === 'en' ? 'TEMPLATE' : 'ШАБЛОН'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowImportModal(true)}
-                className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
-              >
-                <Upload className="w-3 h-3" />
-                {lang === 'en' ? 'IMPORT' : 'ИМПОРТ'}
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowStarterPresets((v) => !v)}
-            className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
-          >
-            <LayoutGrid className="w-3 h-3" />
-            {lang === 'en' ? 'TEMPLATES' : 'ШАБЛОНЫ'}
-            {showStarterPresets ? (
-              <ChevronUp className="w-3 h-3" />
-            ) : (
-              <ChevronDown className="w-3 h-3" />
-            )}
-          </button>
-          {history.length === 0 && (
+      {/* Flat Templates Toolbar (no outer card wrapper or redundant caption) */}
+      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        {customTemplates.length === 0 && (
+          <>
             <button
               type="button"
-              onClick={onLoadDemoHistory}
-              className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1.5"
+              onClick={onCreateTemplate}
+              className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
             >
-              <Database className="w-3 h-3" />
-              {t(lang, 'demoBtn')}
+              <Plus className="w-3 h-3" />
+              {lang === 'en' ? 'TEMPLATE' : 'ШАБЛОН'}
             </button>
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
+            >
+              <Upload className="w-3 h-3" />
+              {lang === 'en' ? 'IMPORT' : 'ИМПОРТ'}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={() => setShowStarterPresets((v) => !v)}
+          className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1"
+        >
+          <LayoutGrid className="w-3 h-3" />
+          {lang === 'en' ? 'TEMPLATES' : 'ШАБЛОНЫ'}
+          {showStarterPresets ? (
+            <ChevronUp className="w-3 h-3" />
+          ) : (
+            <ChevronDown className="w-3 h-3" />
           )}
-        </div>
+        </button>
+        {history.length === 0 && (
+          <button
+            type="button"
+            onClick={onLoadDemoHistory}
+            className="btn-secondary h-8 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center gap-1.5 md:ml-auto"
+            title={t(lang, 'emptyHistoryHint')}
+          >
+            <Database className="w-3 h-3" />
+            {t(lang, 'demoBtn')}
+          </button>
+        )}
       </div>
 
       {/* Expandable Optional Starter Protocols (hidden by default) */}

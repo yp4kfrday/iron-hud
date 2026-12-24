@@ -46,8 +46,8 @@ import {
 } from "./utils/audio";
 import { sanitizeDisplayText } from "./utils/sanitize";
 import {
-	DEFAULT_SETTINGS,
 	findPreviousExercise,
+	getDefaultSettings,
 	loadActiveWorkout,
 	loadCustomTemplates,
 	loadGuestMemory,
@@ -106,6 +106,7 @@ export function App() {
 	} | null>(null);
 
 	const skipNextAutoSyncRef = useRef(false);
+	const settingsMountedRef = useRef(false);
 
 	const hydrateAuthenticatedAccount = useCallback(
 		async (
@@ -136,7 +137,7 @@ export function App() {
 				if (isServerEmpty && guestSnapshot && hasGuestData) {
 					// Brand-new empty account: migrate guest workouts & custom templates once
 					const mergedSettings: AppSettings = {
-						...DEFAULT_SETTINGS,
+						...getDefaultSettings(),
 						...guestSnapshot.settings,
 						...state.settings,
 					};
@@ -161,7 +162,7 @@ export function App() {
 					skipNextAutoSyncRef.current = true;
 					setHistory(state.workouts);
 					setCustomTemplates(state.customTemplates);
-					setSettings({ ...DEFAULT_SETTINGS, ...state.settings });
+					setSettings({ ...getDefaultSettings(), ...state.settings });
 					setMemoryItems(mem);
 				}
 
@@ -230,8 +231,12 @@ export function App() {
 	}, [authUser, memoryItems]);
 
 	useEffect(() => {
-		if (!authUser) {
-			saveSettings(settings);
+		if (settingsMountedRef.current) {
+			if (!authUser) {
+				saveSettings(settings);
+			}
+		} else {
+			settingsMountedRef.current = true;
 		}
 		document.documentElement.setAttribute("data-theme", settings.theme);
 		const metaTheme = document.querySelector('meta[name="theme-color"]');

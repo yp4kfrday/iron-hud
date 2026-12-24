@@ -68,6 +68,43 @@ export const QUICK_EXERCISES: Array<{ name: string; muscleGroup: MuscleGroup }> 
   { name: 'Скручивания на пресс', muscleGroup: 'кор' },
 ];
 
+export const TEMPLATE_EXERCISE_SUGGESTIONS: Array<{ name: string; muscleGroup: MuscleGroup }> = [
+  // Грудь
+  { name: 'Жим штанги лёжа', muscleGroup: 'грудь' },
+  { name: 'Жим гантелей на наклонной', muscleGroup: 'грудь' },
+  { name: 'Отжимания на брусьях', muscleGroup: 'грудь' },
+  { name: 'Отжимания от пола', muscleGroup: 'грудь' },
+  // Спина
+  { name: 'Подтягивания', muscleGroup: 'спина' },
+  { name: 'Становая тяга', muscleGroup: 'спина' },
+  { name: 'Тяга штанги в наклоне', muscleGroup: 'спина' },
+  { name: 'Тяга верхнего блока', muscleGroup: 'спина' },
+  { name: 'Тяга горизонтального блока', muscleGroup: 'спина' },
+  // Ноги
+  { name: 'Приседания со штангой', muscleGroup: 'ноги' },
+  { name: 'Румынская тяга', muscleGroup: 'ноги' },
+  { name: 'Жим ногами в тренажёре', muscleGroup: 'ноги' },
+  { name: 'Выпады с гантелями', muscleGroup: 'ноги' },
+  { name: 'Болгарские выпады', muscleGroup: 'ноги' },
+  { name: 'Сгибание ног лёжа', muscleGroup: 'ноги' },
+  // Плечи
+  { name: 'Армейский жим стоя', muscleGroup: 'плечи' },
+  { name: 'Махи гантелями в стороны', muscleGroup: 'плечи' },
+  { name: 'Тяга к лицу (Face Pull)', muscleGroup: 'плечи' },
+  // Руки
+  { name: 'Подъём штанги на бицепс', muscleGroup: 'руки' },
+  { name: 'Молотковые сгибания', muscleGroup: 'руки' },
+  { name: 'Разгибания на трицепс в блоке', muscleGroup: 'руки' },
+  // Кор
+  { name: 'Скручивания на пресс', muscleGroup: 'кор' },
+  { name: 'Подъём ног в висе', muscleGroup: 'кор' },
+  { name: 'Планка', muscleGroup: 'кор' },
+  // Всё тело
+  { name: 'Бёрпи', muscleGroup: 'всё тело' },
+  { name: 'Трастеры', muscleGroup: 'всё тело' },
+  { name: 'Махи гирей', muscleGroup: 'всё тело' },
+];
+
 export const MUSCLE_GROUPS: MuscleGroup[] = [
   'грудь',
   'спина',

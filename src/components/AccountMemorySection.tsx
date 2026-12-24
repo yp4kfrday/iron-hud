@@ -15,17 +15,12 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import {
-  AuthUser,
-  Language,
-  MemoryCategory,
-  SyncStatus,
-  UserMemoryItem,
-} from '../types/workout';
+import { AuthUser, Language, MemoryCategory, SyncStatus, UserMemoryItem } from '../types/workout';
 import { ApiError, AuthResponse } from '../utils/api';
 import { downloadTextFile } from '../utils/export';
+import { t } from '../utils/i18n';
 
-interface AccountMemorySectionProps {
+interface AccountSectionProps {
   lang: Language;
   backendAvailable: boolean;
   serverCloudAiConfigured: boolean;
@@ -33,7 +28,6 @@ interface AccountMemorySectionProps {
   syncStatus: SyncStatus;
   syncError: string | null;
   onRetrySync: () => Promise<void>;
-  memoryItems: UserMemoryItem[];
   onLogin: (email: string, password: string) => Promise<AuthResponse>;
   onRegister: (email: string, password: string) => Promise<AuthResponse>;
   onVerifyEmail: (email: string, code: string) => Promise<void>;
@@ -41,6 +35,11 @@ interface AccountMemorySectionProps {
   onForgotPassword: (email: string) => Promise<{ cooldownSec: number }>;
   onResetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   onLogout: () => Promise<void>;
+}
+
+interface AiMemorySectionProps {
+  lang: Language;
+  memoryItems: UserMemoryItem[];
   onAddMemory: (category: MemoryCategory, content: string) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
   onClearMemory: () => Promise<void>;
@@ -54,7 +53,7 @@ const CATEGORIES: Array<{ id: MemoryCategory; ru: string; en: string }> = [
   { id: 'note', ru: 'Заметка', en: 'Note' },
 ];
 
-export function AccountMemorySection({
+export function AccountSection({
   lang,
   backendAvailable,
   serverCloudAiConfigured,
@@ -62,7 +61,6 @@ export function AccountMemorySection({
   syncStatus,
   syncError,
   onRetrySync,
-  memoryItems,
   onLogin,
   onRegister,
   onVerifyEmail,
@@ -70,11 +68,7 @@ export function AccountMemorySection({
   onForgotPassword,
   onResetPassword,
   onLogout,
-  onAddMemory,
-  onDeleteMemory,
-  onClearMemory,
-  onExportMemory,
-}: AccountMemorySectionProps) {
+}: AccountSectionProps) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,10 +86,6 @@ export function AccountMemorySection({
   const [lockoutSec, setLockoutSec] = useState(0);
   const [resendBusy, setResendBusy] = useState(false);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
-
-  const [category, setCategory] = useState<MemoryCategory>('goal');
-  const [memText, setMemText] = useState('');
-  const [memBusy, setMemBusy] = useState(false);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -268,28 +258,8 @@ export function AccountMemorySection({
     }
   };
 
-  const handleAddMemory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!memText.trim()) return;
-    setMemBusy(true);
-    try {
-      await onAddMemory(category, memText.trim());
-      setMemText('');
-    } finally {
-      setMemBusy(false);
-    }
-  };
-
-  const handleExport = async () => {
-    const json = await onExportMemory();
-    const date = new Date().toISOString().slice(0, 10);
-    downloadTextFile(json, `iron-hud-memory-${date}.json`, 'application/json;charset=utf-8');
-  };
-
   return (
-    <>
-      {/* Account & Cloud Sync */}
-      <section className="hud-surface rounded-2xl p-3.5 space-y-3">
+    <section className="hud-surface rounded-2xl p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 hud-emerald" />
@@ -634,7 +604,7 @@ export function AccountMemorySection({
                   setAuthError(null);
                 }}
                 className={`h-8 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1 ${
-                  authMode === 'login' ? 'hud-pill-active' : 'hud-pill'
+                  authMode === 'login' ? 'hud-seg-active' : 'hud-pill'
                 }`}
               >
                 <LogIn className="w-3 h-3" />
@@ -648,7 +618,7 @@ export function AccountMemorySection({
                   setAuthError(null);
                 }}
                 className={`h-8 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1 ${
-                  authMode === 'register' ? 'hud-pill-active' : 'hud-pill'
+                  authMode === 'register' ? 'hud-seg-active' : 'hud-pill'
                 }`}
               >
                 <UserPlus className="w-3 h-3" />
@@ -729,18 +699,50 @@ export function AccountMemorySection({
         ) : (
           <p className="text-xs hud-text-muted leading-relaxed">
             {lang === 'en'
-              ? 'Running in local guest mode. Start the API server (npm run dev:server) to enable HttpOnly auth, cloud sync, and server-side AI keys.'
-              : 'Приложение работает в локальном гостевом режиме. Запустите API-сервер (npm run dev:server), чтобы включить вход через HttpOnly cookie, синхронизацию и серверные ключи ИИ.'}
+              ? 'Running in offline guest mode. Workouts and templates are stored locally in this browser.'
+              : 'Приложение работает в локальном оффлайн-режиме. Тренировки и шаблоны сохраняются в этом браузере.'}
           </p>
         )}
       </section>
+  );
+}
 
-      {/* Explicit AI Memory (strictly scoped by userId / guest) */}
+export function AiMemorySection({
+  lang,
+  memoryItems,
+  onAddMemory,
+  onDeleteMemory,
+  onClearMemory,
+  onExportMemory,
+}: AiMemorySectionProps) {
+  const [category, setCategory] = useState<MemoryCategory>('goal');
+  const [memText, setMemText] = useState('');
+  const [memBusy, setMemBusy] = useState(false);
+
+  const handleAddMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!memText.trim()) return;
+    setMemBusy(true);
+    try {
+      await onAddMemory(category, memText.trim());
+      setMemText('');
+    } finally {
+      setMemBusy(false);
+    }
+  };
+
+  const handleExport = async () => {
+    const json = await onExportMemory();
+    const date = new Date().toISOString().slice(0, 10);
+    downloadTextFile(json, `iron-hud-memory-${date}.json`, 'application/json;charset=utf-8');
+  };
+
+  return (
       <section className="hud-surface rounded-2xl p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted flex items-center gap-1.5">
             <Brain className="w-3.5 h-3.5" />
-            {lang === 'en' ? 'AI MEMORY (EXPLICIT)' : 'ПАМЯТЬ ИИ (ЯВНАЯ)'}
+            {t(lang, 'secAiMemory')}
           </div>
           <span className="font-mono text-[10px] hud-text-muted tabular-nums">
             {memoryItems.length}
@@ -755,7 +757,7 @@ export function AccountMemorySection({
                 type="button"
                 onClick={() => setCategory(c.id)}
                 className={`px-2 py-1 rounded-lg font-mono text-[10px] uppercase font-bold ${
-                  category === c.id ? 'hud-pill-active' : 'hud-pill'
+                  category === c.id ? 'hud-seg-active' : 'hud-pill'
                 }`}
               >
                 {lang === 'en' ? c.en : c.ru}
@@ -779,7 +781,7 @@ export function AccountMemorySection({
             <button
               type="submit"
               disabled={memBusy || !memText.trim()}
-              className="btn-primary h-10 px-3 rounded-xl flex items-center justify-center shrink-0"
+              className="btn-secondary h-10 px-3 rounded-xl flex items-center justify-center shrink-0"
               aria-label="Add memory"
             >
               <Plus className="w-4 h-4" />
@@ -826,7 +828,7 @@ export function AccountMemorySection({
               <button
                 type="button"
                 onClick={() => void onClearMemory()}
-                className="btn-danger-ghost h-9 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1.5"
+                className="btn-danger-subtle h-9 rounded-lg font-mono text-[10px] font-bold uppercase flex items-center justify-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 {lang === 'en' ? 'CLEAR MEMORY' : 'ОЧИСТИТЬ ПАМЯТЬ'}
@@ -835,6 +837,5 @@ export function AccountMemorySection({
           </div>
         )}
       </section>
-    </>
   );
 }

@@ -20,7 +20,7 @@ export function formatShortModelName(raw?: string): string {
 	// Strip quantization or tag after ':' (e.g. :Q4_K_M or :latest)
 	const [basePart, tagPart] = lastSegment.split(":");
 
-	// Match common "<ModelName>-<Size>B" pattern (e.g. Qwen3.5-4B-SOMPOA-heresy-v2-GGUF -> Qwen3.5 4B)
+	// Match common "<ModelName>-<Size>B" pattern (e.g. Qwen3-4B-Instruct-GGUF -> Qwen3 4B)
 	const sizeMatch = basePart.match(/^([A-Za-z0-9.]+?)[-_ ](\d+(?:\.\d+)?[bB])(?:[-_].*)?$/);
 	if (sizeMatch) {
 		return `${sizeMatch[1]} ${sizeMatch[2].toUpperCase()}`;
@@ -564,7 +564,8 @@ export async function runAIAnalysis(
 
 	const origin = getOrigin(baseUrl);
 	const endpoint = resolveChatCompletionsEndpoint(baseUrl);
-	const model = settings.aiModel.trim() || "qwen3.5:4b";
+	const model =
+		settings.aiModel.trim() || (settings.aiProvider === "cloud" ? "gpt-4o-mini" : "local-model");
 
 	const initialMessages: ChatMessage[] = [
 		{ role: "system", content: systemPrompt },

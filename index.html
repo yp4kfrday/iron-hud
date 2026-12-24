@@ -16,15 +16,19 @@
     />
     <script>
       (function () {
+        var systemTheme =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark';
         try {
           var raw = localStorage.getItem('iron_hud_settings_v1');
-          var theme = raw ? JSON.parse(raw).theme : 'dark';
-          if (theme !== 'light' && theme !== 'dark') theme = 'dark';
+          var saved = raw ? JSON.parse(raw).theme : null;
+          var theme = saved === 'light' || saved === 'dark' ? saved : systemTheme;
           document.documentElement.dataset.theme = theme;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f4f5' : '#09090b');
         } catch (e) {
-          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.dataset.theme = systemTheme;
         }
       })();
     </script>

@@ -71,8 +71,13 @@ export function SummaryModal({
         onUpdateAnalysis(session.id, result);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Ошибка подключения к LLM';
-      setAiError(`${msg}. Выполнен локальный анализ.`);
+      const fallbackMsg = lang === 'en' ? 'LLM connection error' : 'Ошибка подключения к LLM';
+      const msg = err instanceof Error ? err.message : fallbackMsg;
+      setAiError(
+        lang === 'en'
+          ? `${msg}. Local analysis was used instead.`
+          : `${msg}. Выполнен локальный анализ.`
+      );
       const fallback = runLocalAnalysis(session, history);
       onUpdateAnalysis(session.id, fallback);
     } finally {

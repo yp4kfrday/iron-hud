@@ -5,6 +5,7 @@ import {
   ExerciseLog,
   MuscleGroup,
   PreviousExerciseRef,
+  ThemeMode,
   UserMemoryItem,
   WorkoutSession,
 } from '../types/workout';
@@ -21,10 +22,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultRestSec: 90,
   soundEnabled: true,
   hapticsEnabled: true,
-  aiProvider: 'ollama',
-  aiBaseUrl: 'http://localhost:11434/v1',
+  aiProvider: 'cloud',
+  aiBaseUrl: '',
   aiApiKey: '',
-  aiModel: 'qwen3.5:4b',
+  aiModel: '',
   obsidianVault: '',
   obsidianFolder: 'Тренировки',
 };
@@ -70,13 +71,35 @@ export function saveActiveWorkout(session: WorkoutSession | null): void {
   }
 }
 
+export function getSystemTheme(): ThemeMode {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: light)').matches
+  ) {
+    return 'light';
+  }
+  return 'dark';
+}
+
+export function getDefaultSettings(): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    theme: getSystemTheme(),
+  };
+}
+
 export function loadSettings(): AppSettings {
+  const defaults = getDefaultSettings();
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const theme: ThemeMode =
+      parsed.theme === 'light' || parsed.theme === 'dark' ? parsed.theme : defaults.theme;
+    return { ...defaults, ...parsed, theme };
   } catch {
-    return DEFAULT_SETTINGS;
+    return defaults;
   }
 }
 

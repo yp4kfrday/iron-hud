@@ -28,20 +28,11 @@ export interface PendingVerification {
   lockedUntil?: string;
 }
 
-export interface JobFunnelItem {
-  id: string;
-  company: string;
-  role: string;
-  stage: string;
-  updatedAt: string;
-}
-
 export interface UserStructuredState {
   userId: string;
   settings: Record<string, unknown>;
   workouts: unknown[];
   customTemplates: unknown[];
-  jobFunnel: JobFunnelItem[];
   updatedAt: string;
 }
 
@@ -398,7 +389,6 @@ export class UserStore {
       settings: {},
       workouts: [],
       customTemplates: [],
-      jobFunnel: [],
       updatedAt: new Date().toISOString(),
     };
   }
@@ -409,7 +399,6 @@ export class UserStore {
       settings?: Record<string, unknown>;
       workouts?: unknown[];
       customTemplates?: unknown[];
-      jobFunnel?: JobFunnelItem[];
     }
   ): UserStructuredState {
     const current = this.getUserState(userId);
@@ -426,7 +415,6 @@ export class UserStore {
       customTemplates: Array.isArray(patch.customTemplates)
         ? patch.customTemplates.slice(0, 50)
         : current.customTemplates,
-      jobFunnel: Array.isArray(patch.jobFunnel) ? patch.jobFunnel.slice(0, 200) : current.jobFunnel,
       updatedAt: new Date().toISOString(),
     };
     this.db.states[userId] = next;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Download,
   Loader2,
   PlugZap,
@@ -19,11 +20,11 @@ import {
   UserMemoryItem,
   WorkoutSession,
 } from '../types/workout';
-import { AccountMemorySection } from './AccountMemorySection';
+import { AccountSection, AiMemorySection } from './AccountMemorySection';
 import { AuthResponse } from '../utils/api';
 import { downloadTextFile } from '../utils/export';
 import { t } from '../utils/i18n';
-import { testAIConnection } from '../utils/llm';
+import { formatShortModelName, testAIConnection } from '../utils/llm';
 import { createBackupJson, parseBackupJson } from '../utils/storage';
 
 interface SettingsViewProps {
@@ -66,7 +67,7 @@ const PROVIDER_PRESETS: Array<{
     labelRu: 'Локальная LLM (Ollama)',
     labelEn: 'Local LLM (Ollama)',
     baseUrl: 'http://localhost:11434/v1',
-    defaultModel: 'qwen3.5:4b',
+    defaultModel: 'llama3.2',
     keyHintRu: 'Опционально (пустое поле → "local")',
     keyHintEn: 'Optional (empty → "local")',
   },
@@ -127,6 +128,8 @@ export function SettingsView({
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [obsidianOpen, setObsidianOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -181,6 +184,29 @@ export function SettingsView({
   const currentProvider =
     PROVIDER_PRESETS.find((p) => p.id === settings.aiProvider) || PROVIDER_PRESETS[0];
 
+  const providerShortLabel =
+    settings.aiProvider === 'ollama'
+      ? 'Ollama'
+      : settings.aiProvider === 'lmstudio'
+        ? 'LM Studio'
+        : lang === 'en'
+          ? 'Cloud API'
+          : 'Облачный API';
+  const hasModelOrKey = Boolean(settings.aiModel.trim() || settings.aiApiKey.trim() || settings.aiBaseUrl.trim());
+  const aiSummary = !hasModelOrKey
+    ? serverCloudAiConfigured
+      ? lang === 'en'
+        ? 'Server Cloud AI'
+        : 'Серверный облачный ИИ'
+      : lang === 'en'
+        ? 'Local analysis (no API key)'
+        : 'Локальный разбор (без API-ключа)'
+    : `${providerShortLabel} • ${formatShortModelName(settings.aiModel || currentProvider.defaultModel)}`;
+  const obsidianSummary = [
+    settings.obsidianVault.trim() || 'Vault',
+    settings.obsidianFolder.trim() || (lang === 'en' ? 'Workouts' : 'Тренировки'),
+  ].join(' / ');
+
   return (
     <div className="space-y-3.5 pb-28 md:pb-10">
       <header className="pb-2 border-b hud-border">
@@ -192,7 +218,7 @@ export function SettingsView({
         </h1>
       </header>
 
-      <AccountMemorySection
+      <AccountSection
         lang={lang}
         backendAvailable={backendAvailable}
         serverCloudAiConfigured={serverCloudAiConfigured}
@@ -200,7 +226,6 @@ export function SettingsView({
         syncStatus={syncStatus}
         syncError={syncError}
         onRetrySync={onRetrySync}
-        memoryItems={memoryItems}
         onLogin={onLogin}
         onRegister={onRegister}
         onVerifyEmail={onVerifyEmail}
@@ -208,10 +233,6 @@ export function SettingsView({
         onForgotPassword={onForgotPassword}
         onResetPassword={onResetPassword}
         onLogout={onLogout}
-        onAddMemory={onAddMemory}
-        onDeleteMemory={onDeleteMemory}
-        onClearMemory={onClearMemory}
-        onExportMemory={onExportMemory}
       />
 
       {/* Appearance & Language */}
@@ -232,7 +253,7 @@ export function SettingsView({
                   type="button"
                   onClick={() => onChangeSettings({ ...settings, theme: mode })}
                   className={`h-9 rounded-lg font-mono text-[10px] font-bold uppercase ${
-                    settings.theme === mode ? 'hud-pill-active' : 'hud-pill'
+                    settings.theme === mode ? 'hud-seg-active' : 'hud-pill'
                   }`}
                 >
                   {mode === 'dark' ? t(lang, 'themeDark') : t(lang, 'themeLight')}
@@ -252,7 +273,7 @@ export function SettingsView({
                   type="button"
                   onClick={() => onChangeSettings({ ...settings, language: code })}
                   className={`h-9 rounded-lg font-mono text-[10px] font-bold uppercase ${
-                    settings.language === code ? 'hud-pill-active' : 'hud-pill'
+                    settings.language === code ? 'hud-seg-active' : 'hud-pill'
                   }`}
                 >
                   {code.toUpperCase()}
@@ -283,7 +304,7 @@ export function SettingsView({
                 type="button"
                 onClick={() => onChangeSettings({ ...settings, defaultRestSec: sec })}
                 className={`h-9 rounded-lg font-mono text-xs font-bold tabular-nums ${
-                  settings.defaultRestSec === sec ? 'hud-pill-active' : 'hud-pill'
+                  settings.defaultRestSec === sec ? 'hud-seg-active' : 'hud-pill'
                 }`}
               >
                 {sec}
@@ -322,168 +343,223 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* AI Provider */}
-      <section className="hud-surface rounded-2xl p-3.5 space-y-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
-          {t(lang, 'secAi')}
-        </div>
+      {/* 03 // AI Memory */}
+      <AiMemorySection
+        lang={lang}
+        memoryItems={memoryItems}
+        onAddMemory={onAddMemory}
+        onDeleteMemory={onDeleteMemory}
+        onClearMemory={onClearMemory}
+        onExportMemory={onExportMemory}
+      />
 
-        <div className="grid grid-cols-1 gap-1.5">
-          {PROVIDER_PRESETS.map((p) => {
-            const active = settings.aiProvider === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => selectProvider(p.id)}
-                className={`h-10 px-3 rounded-xl text-left font-mono text-[11px] font-bold flex items-center justify-between ${
-                  active ? 'hud-pill-active' : 'hud-pill'
-                }`}
-              >
-                <span>{lang === 'en' ? p.labelEn : p.labelRu}</span>
-                <span>{active ? '●' : '○'}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="space-y-2.5">
-          <div>
-            <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
-              Base URL
-            </label>
-            <input
-              type="url"
-              value={settings.aiBaseUrl}
-              onChange={(e) => onChangeSettings({ ...settings, aiBaseUrl: e.target.value })}
-              placeholder="http://localhost:11434/v1"
-              className="hud-input w-full h-10 rounded-xl px-3 text-xs font-mono"
-            />
-          </div>
-
-          <div>
-            <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
-              {t(lang, 'modelLabel')}
-            </label>
-            <input
-              type="text"
-              value={settings.aiModel}
-              onChange={(e) => onChangeSettings({ ...settings, aiModel: e.target.value })}
-              placeholder="qwen3.5:4b"
-              className="hud-input w-full h-10 rounded-xl px-3 text-xs font-mono"
-            />
-            {availableModels.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {availableModels.map((modelId) => {
-                  const selected = settings.aiModel.trim() === modelId;
-                  return (
-                    <button
-                      key={modelId}
-                      type="button"
-                      onClick={() => onChangeSettings({ ...settings, aiModel: modelId })}
-                      className={`px-2.5 py-1 rounded-lg font-mono text-[10px] active:scale-95 ${
-                        selected ? 'hud-pill-active font-bold' : 'hud-pill'
-                      }`}
-                    >
-                      {modelId}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
-              {t(lang, 'apiKeyLabel')}{' '}
-              <span className="normal-case opacity-75">
-                • {lang === 'en' ? currentProvider.keyHintEn : currentProvider.keyHintRu}
-              </span>
-            </label>
-            <input
-              type="password"
-              value={settings.aiApiKey}
-              onChange={(e) => onChangeSettings({ ...settings, aiApiKey: e.target.value })}
-              placeholder={settings.aiProvider === 'cloud' ? 'sk-...' : 'local'}
-              className="hud-input w-full h-10 rounded-xl px-3 text-xs font-mono"
-            />
-          </div>
-        </div>
-
+      {/* 04 // AI Provider (Collapsible) */}
+      <section className="hud-surface rounded-2xl overflow-hidden">
         <button
           type="button"
-          disabled={testing}
-          onClick={handleTestConnection}
-          className="btn-secondary w-full h-10 rounded-xl font-mono text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+          onClick={() => setAiOpen((v) => !v)}
+          aria-expanded={aiOpen}
+          className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-hover)]/40 transition-colors"
         >
-          {testing ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              {t(lang, 'testingConnBtn')}
-            </>
-          ) : (
-            <>
-              <PlugZap className="w-3.5 h-3.5" />
-              {t(lang, 'testConnBtn')}
-            </>
-          )}
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+              {t(lang, 'secAi')}
+            </div>
+            <div className="font-mono text-xs hud-text-secondary truncate">{aiSummary}</div>
+          </div>
+          <ChevronDown
+            className={`w-4 h-4 hud-text-muted shrink-0 transition-transform duration-200 ${
+              aiOpen ? 'rotate-180' : ''
+            }`}
+          />
         </button>
 
-        {testResult && (
-          <div
-            className={`rounded-xl p-3 text-xs space-y-1 ${
-              testResult.ok ? 'hud-badge-emerald' : 'hud-warn-box'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 font-mono font-bold text-[11px]">
-              {testResult.ok ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 shrink-0" />
-              )}
-              <span>{testResult.message}</span>
+        {aiOpen && (
+          <div className="px-3.5 pb-3.5 pt-3 border-t hud-border space-y-3">
+            <div className="grid grid-cols-1 gap-1.5">
+              {PROVIDER_PRESETS.map((p) => {
+                const active = settings.aiProvider === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => selectProvider(p.id)}
+                    className={`h-10 px-3 rounded-xl text-left font-mono text-[11px] font-bold flex items-center justify-between ${
+                      active ? 'hud-seg-active' : 'hud-pill'
+                    }`}
+                  >
+                    <span>{lang === 'en' ? p.labelEn : p.labelRu}</span>
+                    <span className={active ? 'hud-emerald' : 'hud-text-muted'}>
+                      {active ? '●' : '○'}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            {testResult.hint && (
-              <p className="text-[11px] opacity-85 leading-relaxed pl-5">{testResult.hint}</p>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
+                  Base URL
+                </label>
+                <input
+                  type="url"
+                  value={settings.aiBaseUrl}
+                  onChange={(e) => onChangeSettings({ ...settings, aiBaseUrl: e.target.value })}
+                  placeholder={currentProvider.baseUrl}
+                  className="hud-input w-full h-10 rounded-xl px-3 text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
+                  {t(lang, 'modelLabel')}
+                </label>
+                <input
+                  type="text"
+                  value={settings.aiModel}
+                  onChange={(e) => onChangeSettings({ ...settings, aiModel: e.target.value })}
+                  placeholder={currentProvider.defaultModel}
+                  className="hud-input w-full h-10 rounded-xl px-3 text-xs font-mono"
+                />
+                {availableModels.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {availableModels.map((modelId) => {
+                      const selected = settings.aiModel.trim() === modelId;
+                      return (
+                        <button
+                          key={modelId}
+                          type="button"
+                          onClick={() => onChangeSettings({ ...settings, aiModel: modelId })}
+                          className={`px-2.5 py-1 rounded-lg font-mono text-[10px] active:scale-95 ${
+                            selected ? 'hud-seg-active font-bold' : 'hud-pill'
+                          }`}
+                        >
+                          {modelId}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
+                  {t(lang, 'apiKeyLabel')}{' '}
+                  <span className="normal-case opacity-75">
+                    • {lang === 'en' ? currentProvider.keyHintEn : currentProvider.keyHintRu}
+                  </span>
+                </label>
+                <input
+                  type="password"
+                  value={settings.aiApiKey}
+                  onChange={(e) => onChangeSettings({ ...settings, aiApiKey: e.target.value })}
+                  placeholder={settings.aiProvider === 'cloud' ? 'sk-...' : 'local'}
+                  className="hud-input w-full h-10 rounded-xl px-3 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={testing}
+              onClick={handleTestConnection}
+              className="btn-secondary w-full h-10 rounded-xl font-mono text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+            >
+              {testing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {t(lang, 'testingConnBtn')}
+                </>
+              ) : (
+                <>
+                  <PlugZap className="w-3.5 h-3.5" />
+                  {t(lang, 'testConnBtn')}
+                </>
+              )}
+            </button>
+
+            {testResult && (
+              <div
+                className={`rounded-xl p-3 text-xs space-y-1 ${
+                  testResult.ok ? 'hud-badge-emerald' : 'hud-warn-box'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-mono font-bold text-[11px]">
+                  {testResult.ok ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{testResult.message}</span>
+                </div>
+                {testResult.hint && (
+                  <p className="text-[11px] opacity-85 leading-relaxed pl-5">{testResult.hint}</p>
+                )}
+              </div>
             )}
           </div>
         )}
       </section>
 
-      {/* Obsidian Settings */}
-      <section className="hud-surface rounded-2xl p-3.5 space-y-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
-          {t(lang, 'secObsidian')}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
-              {t(lang, 'vaultLabel')}
-            </label>
-            <input
-              type="text"
-              value={settings.obsidianVault}
-              onChange={(e) => onChangeSettings({ ...settings, obsidianVault: e.target.value })}
-              placeholder="Vault"
-              className="hud-input w-full h-10 rounded-xl px-3 text-xs"
-            />
+      {/* 05 // Obsidian Settings (Collapsible) */}
+      <section className="hud-surface rounded-2xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setObsidianOpen((v) => !v)}
+          aria-expanded={obsidianOpen}
+          className="w-full p-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-hover)]/40 transition-colors"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+              {t(lang, 'secObsidian')}
+            </div>
+            <div className="font-mono text-xs hud-text-secondary truncate">{obsidianSummary}</div>
           </div>
-          <div>
-            <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
-              {t(lang, 'folderLabel')}
-            </label>
-            <input
-              type="text"
-              value={settings.obsidianFolder}
-              onChange={(e) => onChangeSettings({ ...settings, obsidianFolder: e.target.value })}
-              placeholder="Тренировки"
-              className="hud-input w-full h-10 rounded-xl px-3 text-xs"
-            />
+          <ChevronDown
+            className={`w-4 h-4 hud-text-muted shrink-0 transition-transform duration-200 ${
+              obsidianOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {obsidianOpen && (
+          <div className="px-3.5 pb-3.5 pt-3 border-t hud-border">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
+                  {t(lang, 'vaultLabel')}
+                </label>
+                <input
+                  type="text"
+                  value={settings.obsidianVault}
+                  onChange={(e) =>
+                    onChangeSettings({ ...settings, obsidianVault: e.target.value })
+                  }
+                  placeholder="Vault"
+                  className="hud-input w-full h-10 rounded-xl px-3 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase hud-text-muted mb-1">
+                  {t(lang, 'folderLabel')}
+                </label>
+                <input
+                  type="text"
+                  value={settings.obsidianFolder}
+                  onChange={(e) =>
+                    onChangeSettings({ ...settings, obsidianFolder: e.target.value })
+                  }
+                  placeholder={lang === 'en' ? 'Workouts' : 'Тренировки'}
+                  className="hud-input w-full h-10 rounded-xl px-3 text-xs"
+                />
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
-      {/* Backup & Reset */}
+      {/* 06 // Backup & Reset */}
       <section className="hud-surface rounded-2xl p-3.5 space-y-3">
         <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
           {t(lang, 'secData')}
@@ -518,39 +594,41 @@ export function SettingsView({
 
         {backupStatus && <p className="font-mono text-[11px] hud-text-secondary">{backupStatus}</p>}
 
-        {!confirmReset ? (
-          <button
-            type="button"
-            onClick={() => setConfirmReset(true)}
-            className="btn-danger-ghost w-full h-9 rounded-lg font-mono text-[11px] uppercase flex items-center justify-center gap-1.5"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {t(lang, 'clearHistoryBtn')}
-          </button>
-        ) : (
-          <div className="rounded-xl hud-subtle p-2.5 flex items-center justify-between gap-2">
-            <span className="font-mono text-xs hud-text">{t(lang, 'clearConfirmText')}</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="btn-secondary h-8 px-3 rounded-lg font-mono text-[10px] font-bold"
-              >
-                {t(lang, 'cancelBtn')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onResetAll();
-                  setConfirmReset(false);
-                }}
-                className="btn-primary h-8 px-3 rounded-lg font-mono text-[10px] font-bold"
-              >
-                {t(lang, 'deleteBtn')}
-              </button>
+        <div className="pt-3 border-t hud-border">
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="btn-danger-subtle w-full h-9 rounded-xl font-mono text-[11px] font-bold uppercase flex items-center justify-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {t(lang, 'clearHistoryBtn')}
+            </button>
+          ) : (
+            <div className="rounded-xl hud-badge-rose p-2.5 flex items-center justify-between gap-2">
+              <span className="font-mono text-xs font-bold">{t(lang, 'clearConfirmText')}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="btn-secondary h-8 px-3 rounded-lg font-mono text-[10px] font-bold"
+                >
+                  {t(lang, 'cancelBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetAll();
+                    setConfirmReset(false);
+                  }}
+                  className="btn-danger-subtle h-8 px-3 rounded-lg font-mono text-[10px] font-bold"
+                >
+                  {t(lang, 'deleteBtn')}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </section>
     </div>
   );

@@ -352,7 +352,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { error: 'Authentication required.' });
     }
 
-    // 1. Structured User State (settings, workouts, jobFunnel) — strictly scoped to authUser.id
+    // 1. Structured User State (settings, workouts, customTemplates) — strictly scoped to authUser.id
     const queryUserId = url.searchParams.get('userId');
     if (queryUserId && queryUserId !== authUser.id) {
       return sendJson(res, 403, { error: 'Forbidden: cross-user access denied.' });
@@ -374,7 +374,6 @@ const server = http.createServer(async (req, res) => {
             : undefined,
         workouts: Array.isArray(body.workouts) ? body.workouts : undefined,
         customTemplates: Array.isArray(body.customTemplates) ? body.customTemplates : undefined,
-        jobFunnel: Array.isArray(body.jobFunnel) ? (body.jobFunnel as never) : undefined,
       });
       return sendJson(res, 200, saved);
     }
@@ -458,7 +457,7 @@ const server = http.createServer(async (req, res) => {
           ? process.env.AI_CLOUD_MODEL || (typeof body.model === 'string' ? body.model : 'gpt-4o-mini')
           : typeof body.model === 'string'
             ? body.model
-            : 'qwen3.5:4b';
+            : 'local-model';
 
       const messages = Array.isArray(body.messages) ? body.messages : [];
       const baseClean = check.url.toString().replace(/\/+$/, '');
