@@ -216,7 +216,7 @@ export function ActiveWorkoutView({
                 className="w-1.5 h-1.5 rounded-full animate-pulse glow-emerald-soft"
                 style={{ backgroundColor: 'var(--accent-emerald)' }}
               />
-              ACTIVE
+              {t(lang, 'activeStatusLabel')}
             </span>
             <span className="text-sm font-bold hud-text tabular-nums">
               {formatDuration(elapsedSec)}
@@ -231,11 +231,11 @@ export function ActiveWorkoutView({
               type="button"
               onClick={() => setConfirmCancel((v) => !v)}
               className="btn-secondary h-9 px-2.5 rounded-xl font-mono text-[10px] font-bold uppercase flex items-center gap-1"
-              title={t(lang, 'resetConfirmText')}
-              aria-label={t(lang, 'resetBtn')}
+              title={t(lang, 'resetSessionTitle')}
+              aria-label={t(lang, 'resetSessionTitle')}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">{t(lang, 'resetBtn')}</span>
+              <span className="hidden sm:inline">{t(lang, 'resetBtn')}</span>
             </button>
 
             <button
@@ -353,7 +353,7 @@ export function ActiveWorkoutView({
                   </h2>
                   <div className="font-mono text-[10px] hud-text-muted uppercase tracking-wider tabular-nums mt-0.5">
                     {prev
-                      ? `LAST: ${prev.bestWeight > 0 ? `${prev.bestWeight} KG × ` : 'BW × '}${prev.bestRepsAtMax}`
+                      ? `${t(lang, 'lastPrefix')} ${prev.bestWeight > 0 ? `${prev.bestWeight} ${t(lang, 'kgUnit')} × ` : `${t(lang, 'bwShort')} × `}${prev.bestRepsAtMax}`
                       : t(lang, 'lastFirstRecord')}
                   </div>
                 </div>
@@ -413,16 +413,16 @@ export function ActiveWorkoutView({
                     );
                   }
 
-                  // 2. Active Set -> Corner Brackets + Large Steppers + Primary COMPLETE
+                  // 2. Active Set -> Clean Subtle Highlight + Large Steppers + Primary Action
                   if (isActive) {
                     return (
                       <div
                         key={s.id}
-                        className="hud-brackets hud-surface-elevated rounded-xl p-3 space-y-3"
+                        className="hud-subtle border-[var(--border-strong)] rounded-xl p-2.5 space-y-2.5"
                       >
                         <div className="flex items-center justify-between font-mono">
-                          <span className="text-[10px] font-bold uppercase tracking-widest hud-text">
-                            {t(lang, 'activeSetLabel')} {setNum} // {t(lang, 'activeTag')}
+                          <span className="text-[10px] font-bold uppercase tracking-widest hud-text-secondary">
+                            {t(lang, 'activeSetLabel')} {setNum}
                           </span>
                           <button
                             type="button"
@@ -514,7 +514,7 @@ export function ActiveWorkoutView({
                         <button
                           type="button"
                           onClick={() => onToggleSet(ex.id, s.id)}
-                          className="btn-primary w-full h-12 rounded-xl font-mono text-xs font-bold uppercase tracking-[0.15em] flex items-center justify-center gap-2"
+                          className="btn-primary w-full h-11 rounded-xl font-mono text-xs font-bold uppercase tracking-[0.12em] flex items-center justify-center"
                         >
                           <span>{t(lang, 'completeBtn')}</span>
                         </button>
@@ -567,8 +567,8 @@ export function ActiveWorkoutView({
         })}
       </div>
 
-      {/* Add Exercise & Save as Template Controls */}
-      <div className="space-y-2 pt-1">
+      {/* Add Exercise & Quiet Save-as-Template Link */}
+      <div className="space-y-2.5 pt-1">
         <button
           type="button"
           onClick={() => setShowAddModal(true)}
@@ -579,14 +579,16 @@ export function ActiveWorkoutView({
         </button>
 
         {session.exercises.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onSaveAsTemplate(session)}
-            className="btn-secondary w-full h-10 rounded-xl font-mono text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5" />
-            {lang === 'en' ? 'SAVE AS TEMPLATE' : 'СОХРАНИТЬ КАК ШАБЛОН'}
-          </button>
+          <div className="flex justify-center pt-0.5">
+            <button
+              type="button"
+              onClick={() => onSaveAsTemplate(session)}
+              className="font-mono text-[10px] uppercase tracking-wider hud-text-muted hover:hud-text hover:underline underline-offset-4 inline-flex items-center gap-1.5 py-1 transition-colors"
+            >
+              <BookmarkPlus className="w-3 h-3" />
+              {lang === 'en' ? 'Save as template' : 'Сохранить как шаблон'}
+            </button>
+          </div>
         )}
       </div>
 

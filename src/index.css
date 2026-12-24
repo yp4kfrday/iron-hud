@@ -392,3 +392,27 @@
 .animate-xp-pop {
   animation: xpPop 1s ease-out forwards;
 }
+
+@keyframes mascotBob {
+  0%,
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+  50% {
+    transform: translateY(-1.5px) scaleY(1.02);
+  }
+}
+
+.mascot-bob {
+  transform-origin: center bottom;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mascot-bob {
+    animation: mascotBob 2.6s ease-in-out infinite;
+  }
+}
+
+.mascot-glow-emerald {
+  filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.5));
+}

@@ -29,6 +29,7 @@ import {
 } from '../utils/i18n';
 import { exportTemplatesJson } from '../utils/storage';
 import { calcPlayerProfile } from '../utils/xp';
+import { HudMascot } from './HudMascot';
 import { SegmentedBar } from './SegmentedBar';
 import { TemplateImportModal } from './TemplateImportModal';
 
@@ -55,6 +56,17 @@ const PRESET_CODES: Record<string, string> = {
   legs: '03_LEGS',
   bodyweight: '04_BODYWEIGHT',
 };
+
+function formatSessionsCount(count: number, lang: Language): string {
+  if (lang === 'en') {
+    return `${count} ${count === 1 ? 'SESSION' : 'SESSIONS'}`;
+  }
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} СЕССИЯ`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} СЕССИИ`;
+  return `${count} СЕССИЙ`;
+}
 
 function toLocalDayKey(date: Date): string {
   const y = date.getFullYear();
@@ -134,65 +146,95 @@ export function StartView({
     return history.find((s) => s.presetId === presetId) ?? null;
   };
 
+  const todayLabel = new Date()
+    .toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' })
+    .replace(/\./g, '')
+    .toUpperCase();
+
+  const latestSessionIso = history[0] ? history[0].finishedAt || history[0].startedAt : null;
+  const rankLine = `${lang === 'en' ? 'RANK' : 'РАНГ'}: ${getRankLabel(profile.rank, lang)}`;
+  const desktopSummary = latestSessionIso
+    ? `${formatSessionsCount(history.length, lang)} · ${lang === 'en' ? 'LAST' : 'ПОСЛЕДНЯЯ'} ${formatRelativeDays(latestSessionIso, lang).toUpperCase()}`
+    : `${formatSessionsCount(0, lang)} · ${t(lang, 'readyToStart').toUpperCase()}`;
+
   return (
     <div className="space-y-3 md:space-y-4 pb-20 md:pb-10">
+      {/* Desktop compact context row above HUD card */}
+      <div className="hidden md:flex items-center justify-between gap-4 px-0.5 font-mono text-[10px] uppercase tracking-[0.18em] hud-text-muted tabular-nums">
+        <span>{todayLabel}</span>
+        <span>{desktopSummary}</span>
+      </div>
+
       {/* Top Character HUD */}
       <section className="hud-surface rounded-2xl p-3.5 space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
-                IRON HUD // {getRankLabel(profile.rank, lang)}
-              </div>
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className={`md:hidden font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-md ${
-                  user
-                    ? syncStatus === 'error'
-                      ? 'hud-warn-box'
-                      : 'hud-badge-emerald'
-                    : 'hud-subtle hud-text-muted'
-                }`}
-              >
-                {user
-                  ? syncStatus === 'syncing'
-                    ? lang === 'en'
-                      ? 'SYNC...'
-                      : 'СИНК...'
-                    : syncStatus === 'error'
-                      ? lang === 'en'
-                        ? 'SYNC ERR'
-                        : 'ОШИБКА'
-                      : lang === 'en'
-                        ? 'SYNCED'
-                        : 'СИНК'
-                  : backendAvailable
-                    ? lang === 'en'
-                      ? 'GUEST'
-                      : 'ГОСТЬ'
-                    : lang === 'en'
-                      ? 'LOCAL'
-                      : 'ЛОКАЛЬНО'}
-              </button>
+        {/* Mobile top row: Rank + vertically aligned sync pill */}
+        <div className="flex items-center justify-between gap-2 md:hidden">
+          <div className="font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted truncate">
+            {rankLine}
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className={`shrink-0 font-mono text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-md leading-none ${
+              user
+                ? syncStatus === 'error'
+                  ? 'hud-warn-box'
+                  : 'hud-badge-emerald'
+                : 'hud-subtle hud-text-muted'
+            }`}
+          >
+            {user
+              ? syncStatus === 'syncing'
+                ? lang === 'en'
+                  ? 'SYNC...'
+                  : 'СИНК...'
+                : syncStatus === 'error'
+                  ? lang === 'en'
+                    ? 'SYNC ERR'
+                    : 'ОШИБКА'
+                  : lang === 'en'
+                    ? 'SYNCED'
+                    : 'СИНК'
+              : backendAvailable
+                ? lang === 'en'
+                  ? 'GUEST'
+                  : 'ГОСТЬ'
+                : lang === 'en'
+                  ? 'LOCAL'
+                  : 'ЛОКАЛЬНО'}
+          </button>
+        </div>
+
+        {/* Main metrics row: single clean horizontal row on md+, compact balanced row on mobile */}
+        <div className="flex items-center justify-between gap-3 md:gap-4">
+          <div className="min-w-0">
+            <div className="hidden md:block font-mono text-[10px] uppercase tracking-[0.2em] hud-text-muted">
+              {rankLine}
             </div>
-            <div className="flex items-baseline gap-2 mt-0.5">
-              <span className="font-mono text-2xl font-bold tracking-tight hud-text tabular-nums">
+            <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-2 md:mt-0.5">
+              <span className="font-mono text-2xl font-bold tracking-tight hud-text tabular-nums leading-none">
                 {t(lang, 'lvlPrefix')}
                 {String(profile.level).padStart(2, '0')}
               </span>
-              <span className="font-mono text-xs font-semibold hud-emerald tabular-nums">
+              <span className="font-mono text-xs font-semibold hud-emerald tabular-nums mt-1 sm:mt-0">
                 {profile.totalXp.toLocaleString(locale)} XP
               </span>
             </div>
           </div>
 
-          <div className="text-right">
-            <div className="font-mono text-[10px] uppercase tracking-wider hud-text-muted">
-              {t(lang, 'tonnageLabel')}
-            </div>
-            <div className="font-mono text-sm font-bold hud-text tabular-nums mt-0.5">
-              {totalTonnage.toLocaleString(locale)} {t(lang, 'kgUnit')}
+          <div className="flex items-center gap-3.5 md:gap-5 shrink-0">
+            <HudMascot level={profile.level} lang={lang} />
+            <div
+              className="h-9 w-px shrink-0"
+              style={{ backgroundColor: 'var(--border-hairline)' }}
+            />
+            <div className="text-right">
+              <div className="font-mono text-[10px] uppercase tracking-wider hud-text-muted leading-none">
+                {t(lang, 'tonnageLabel')}
+              </div>
+              <div className="font-mono text-sm font-bold hud-text tabular-nums mt-1 whitespace-nowrap">
+                {totalTonnage.toLocaleString(locale)} {t(lang, 'kgUnit')}
+              </div>
             </div>
           </div>
         </div>
@@ -239,11 +281,13 @@ export function StartView({
 
       {/* Next Focus (Conditional) */}
       {nextFocusText && (
-        <div className="hud-surface-elevated rounded-xl px-3 py-2 flex items-center gap-2">
-          <span className="hud-pill-active font-mono text-[10px] font-bold uppercase tracking-wider rounded-md px-1.5 py-0.5 shrink-0">
+        <div className="hud-surface-elevated rounded-xl px-3 py-2 flex items-start md:items-center gap-2">
+          <span className="hud-pill-active font-mono text-[10px] font-bold uppercase tracking-wider rounded-md px-1.5 py-0.5 shrink-0 mt-0.5 md:mt-0">
             {t(lang, 'focusBadge')}
           </span>
-          <p className="font-mono text-[11px] hud-text-secondary truncate">{nextFocusText}</p>
+          <p className="font-mono text-[11px] hud-text-secondary leading-snug break-words">
+            {nextFocusText}
+          </p>
         </div>
       )}
 

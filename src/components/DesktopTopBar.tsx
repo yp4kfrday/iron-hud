@@ -99,12 +99,12 @@ export function DesktopTopBar({
 
   return (
     <header className="hidden md:block sticky top-0 z-40 hud-header border-b">
-      <div className="max-w-3xl lg:max-w-4xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
+      <div className="max-w-3xl lg:max-w-4xl mx-auto px-6 h-14 grid grid-cols-[1fr_auto_1fr] items-center gap-4">
         {/* Brand */}
         <button
           type="button"
           onClick={() => onSelect('workout')}
-          className="font-mono text-xs font-bold tracking-[0.22em] uppercase hud-text flex items-center gap-2 shrink-0 hover:opacity-80 transition-opacity"
+          className="justify-self-start font-mono text-xs font-bold tracking-[0.22em] uppercase hud-text flex items-center gap-2 shrink-0 hover:opacity-80 transition-opacity"
         >
           <span
             className="w-2 h-2 rounded-sm"
@@ -114,7 +114,7 @@ export function DesktopTopBar({
         </button>
 
         {/* Horizontal Navigation */}
-        <nav className="flex items-center gap-1 h-full">
+        <nav className="justify-self-center flex items-center gap-1 h-14">
           {items.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -164,7 +164,7 @@ export function DesktopTopBar({
           type="button"
           onClick={() => onSelect('settings')}
           title={pill.title}
-          className={`h-7 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0 hover:opacity-85 transition-opacity ${pill.className}`}
+          className={`justify-self-end h-7 px-2.5 rounded-lg font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 shrink-0 hover:opacity-85 transition-opacity ${pill.className}`}
         >
           {pill.icon}
           <span>{pill.label}</span>
