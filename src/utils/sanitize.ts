@@ -8,7 +8,7 @@ export function sanitizeDisplayText(raw: string, maxLen = 400): string {
   return raw
     .replace(/<[^>]*>/g, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\(\s*(?:javascript|data|vbscript):[^)]*\)/gi, '$1')
+    .replace(/\[([^\]]+)\]\(\s*(?:javascript|data|vbscript):(?:[^()]|\([^)]*\))*\)/gi, '$1')
     .replace(/(?:javascript|vbscript):/gi, '')
     .replace(/data:text\/html/gi, '')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')

@@ -218,14 +218,14 @@ function mergeSystemIntoUser(messages: ChatMessage[]): ChatMessage[] {
 	);
 }
 
-function stripThinkBlocks(text: string): string {
+export function stripThinkBlocks(text: string): string {
 	return text
 		.replace(/<think>[\s\S]*?<\/think>/gi, "")
 		.replace(/<think>[\s\S]*$/gi, "")
 		.trim();
 }
 
-function extractJsonObjectWithVerdict(
+export function extractJsonObjectWithVerdict(
 	text: string,
 ): Record<string, unknown> | null {
 	if (!text) return null;
@@ -305,7 +305,7 @@ const SCHEMA_JUNK_PATTERNS: RegExp[] = [
 	/пустой массив/i,
 ];
 
-function isValidRussianCoachLine(value: unknown): value is string {
+export function isValidRussianCoachLine(value: unknown): value is string {
 	if (typeof value !== "string") return false;
 	const text = value.replace(/\s+/g, " ").trim();
 	if (text.length < 4 || text.length > 260) return false;
@@ -324,7 +324,7 @@ function isValidRussianCoachLine(value: unknown): value is string {
 	return true;
 }
 
-function sanitizeStringList(value: unknown, limit: number): string[] {
+export function sanitizeStringList(value: unknown, limit: number): string[] {
 	if (!Array.isArray(value)) return [];
 	const out: string[] = [];
 	for (const item of value) {
